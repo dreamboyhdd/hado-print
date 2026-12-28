@@ -606,9 +606,10 @@ namespace HadoPrint
                 return;
             }
 
-            // Binary driver / ESC/POS / TSPL / ZPL stream -> send RAW directly to preserve exact formatting
+            // Binary driver / ESC/POS / TSPL / ZPL stream -> pass through verbatim (do NOT append extra cut,
+            // because the Windows driver e.g. XP-80C already includes its own cut command!).
             string rawDoc = "Lệnh in RAW TCP " + _config.RawTcpPort + " (" + data.Length + " B)";
-            _engine.EnqueueRawJob(rawDoc, data, _config.SelectedPrinter, "TCP 9100 / Ctrl+P", remoteIp, _config.AutoCutAfterPrint);
+            _engine.EnqueueRawJob(rawDoc, data, _config.SelectedPrinter, "TCP 9100 / Ctrl+P", remoteIp, false);
             Log("Nhận " + data.Length + " bytes RAW/Driver qua TCP " + _config.RawTcpPort + " từ " + remoteIp);
         }
 

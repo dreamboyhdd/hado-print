@@ -639,11 +639,11 @@ namespace HadoPrint
             string head = Encoding.ASCII.GetString(data, 0, headLen).ToUpperInvariant();
             if (head.Contains("^XA") || head.Contains("SIZE ") || head.Contains("GAP ") || head.Contains("DIRECTION ") || head.Contains("PRINT 1") || head.StartsWith("N\r") || head.StartsWith("N\n"))
                 return false;
-            // Already contains GS V (0x1D 0x56) or ESC m / ESC i cut command?
-            int start = Math.Max(0, data.Length - 64);
+            // Already contains GS V (0x1D 0x56), GS U (0x1D 0x55, used by XP-80C GPD), or ESC m / ESC i cut command?
+            int start = Math.Max(0, data.Length - 512);
             for (int i = start; i < data.Length - 1; i++)
             {
-                if (data[i] == 0x1D && data[i + 1] == 0x56) return false;
+                if (data[i] == 0x1D && (data[i + 1] == 0x56 || data[i + 1] == 0x55)) return false;
                 if (data[i] == 0x1B && (data[i + 1] == 0x69 || data[i + 1] == 0x6D)) return false;
             }
             return true;
