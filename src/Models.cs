@@ -7,7 +7,7 @@ namespace HadoPrint
     public static class AppMeta
     {
         public const string AppName = "Hado Print";
-        public const string AppVersion = "1.0.4";
+        public const string AppVersion = "1.0.5";
         public const string GitHubRepo = "dreamboyhdd/hado-print";
     }
 
@@ -317,7 +317,7 @@ namespace HadoPrint
             AutoCutAfterPrint = true;
             UseEscPosRaster = true;
             FeedLinesAfterPrint = 0;
-            ConfigVersion = 3;
+            ConfigVersion = 4;
             EnableWatchFolder = false;
             WatchFolderPath = "";
             AutoCheckUpdate = true;
@@ -333,3 +333,4 @@ namespace HadoPrint
         }
     }
 }
+

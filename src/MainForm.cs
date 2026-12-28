@@ -1238,14 +1238,14 @@ namespace HadoPrint
             _dgvHistory.Columns.Add("Created", "Tạo lúc");
             _dgvHistory.Columns.Add("Done", "Hoàn tất");
             _dgvHistory.Columns.Add("Msg", "Ghi chú");
-            _dgvHistory.Columns["Status"].Width = 88;
-            _dgvHistory.Columns["Doc"].Width = 175;
+            _dgvHistory.Columns["Status"].Width = 112;
+            _dgvHistory.Columns["Doc"].Width = 185;
             _dgvHistory.Columns["Source"].Width = 118;
-            _dgvHistory.Columns["Client"].Width = 98;
-            _dgvHistory.Columns["Copies"].Width = 46;
-            _dgvHistory.Columns["Size"].Width = 98;
-            _dgvHistory.Columns["Created"].Width = 132;
-            _dgvHistory.Columns["Done"].Width = 132;
+            _dgvHistory.Columns["Client"].Width = 110;
+            _dgvHistory.Columns["Copies"].Width = 58;
+            _dgvHistory.Columns["Size"].Width = 108;
+            _dgvHistory.Columns["Created"].Width = 138;
+            _dgvHistory.Columns["Done"].Width = 138;
             _dgvHistory.Columns["Msg"].MinimumWidth = 160;
             _dgvHistory.Columns["Msg"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
             _dgvHistory.CellDoubleClick += delegate(object s, DataGridViewCellEventArgs ev)
@@ -1267,24 +1267,61 @@ namespace HadoPrint
             page.Controls.Add(pad);
         }
 
+        private static FlowLayoutPanel MakeFlowRow(int padBottom)
+        {
+            return new FlowLayoutPanel()
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = true,
+                BackColor = Color.Transparent,
+                Padding = new Padding(0, 0, 0, padBottom)
+            };
+        }
+
+        private static Label MakeFlowLabel(string text, Font font, Color fg)
+        {
+            return new Label()
+            {
+                Text = text,
+                UseMnemonic = false,
+                Font = font,
+                ForeColor = fg,
+                AutoSize = true,
+                Margin = new Padding(0, 6, 8, 4)
+            };
+        }
+
         private void BuildSettingsTab(TabPage page)
         {
-            Panel scroll = new Panel() { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12) };
+            // DPI-safe vertical stack of auto-sizing cards (never clips or overlaps at 125%/150% Windows scaling!)
+            FlowLayoutPanel stack = new FlowLayoutPanel()
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoScroll = true,
+                Padding = new Padding(12),
+                BackColor = BgCanvas
+            };
 
-            // Auto-update card (visible for BOTH Laptop Server and PC Client) - DPI-safe layout
+            // 1. Auto-update card
             Panel updateCard = CreateCard();
-            updateCard.Location = new Point(12, 12);
-            updateCard.Size = new Size(990, 62);
-            updateCard.Padding = new Padding(12, 8, 12, 8);
+            updateCard.Size = new Size(990, 68);
+            updateCard.Margin = new Padding(0, 0, 0, 10);
+            updateCard.Padding = new Padding(14, 10, 14, 10);
 
-            FlowLayoutPanel updateRight = new FlowLayoutPanel();
-            updateRight.Dock = DockStyle.Right;
-            updateRight.AutoSize = true;
-            updateRight.FlowDirection = FlowDirection.LeftToRight;
-            updateRight.WrapContents = false;
-            updateRight.Padding = new Padding(8, 6, 0, 0);
-            updateRight.BackColor = Color.Transparent;
-
+            FlowLayoutPanel updateRight = new FlowLayoutPanel()
+            {
+                Dock = DockStyle.Right,
+                AutoSize = true,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+                Padding = new Padding(8, 4, 0, 0),
+                BackColor = Color.Transparent
+            };
             _chkAutoUpdate = new CheckBox()
             {
                 Text = "Tự động cập nhật",
@@ -1300,17 +1337,13 @@ namespace HadoPrint
                 _store.SaveConfig(_config);
             };
             _btnCheckUpdate = MakeFlatButton("Kiểm tra cập nhật", PrimaryBlue, Color.White, 148, 32);
-            _btnCheckUpdate.AutoSize = true;
-            _btnCheckUpdate.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            _btnCheckUpdate.Padding = new Padding(12, 5, 12, 5);
-            _btnCheckUpdate.Margin = new Padding(0, 0, 8, 0);
+            _btnCheckUpdate.AutoSize = true; _btnCheckUpdate.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            _btnCheckUpdate.Padding = new Padding(12, 5, 12, 5); _btnCheckUpdate.Margin = new Padding(0, 0, 8, 0);
             _btnCheckUpdate.Click += delegate { CheckForUpdatesAsync(true); };
 
             Button btnOpenReleases = MakeFlatButton("Trang Release", Color.FromArgb(226, 232, 240), TextDark, 122, 32);
-            btnOpenReleases.AutoSize = true;
-            btnOpenReleases.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            btnOpenReleases.Padding = new Padding(12, 5, 12, 5);
-            btnOpenReleases.Margin = new Padding(0, 0, 0, 0);
+            btnOpenReleases.AutoSize = true; btnOpenReleases.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            btnOpenReleases.Padding = new Padding(12, 5, 12, 5); btnOpenReleases.Margin = new Padding(0);
             btnOpenReleases.Click += delegate
             {
                 string repo = string.IsNullOrEmpty(_config.GitHubRepo) ? AutoUpdater.DefaultRepo : _config.GitHubRepo;
@@ -1339,84 +1372,57 @@ namespace HadoPrint
             };
             updateLeft.Controls.Add(_lblUpdateStatus);
             updateLeft.Controls.Add(lblVer);
-
             updateCard.Controls.Add(updateLeft);
             updateCard.Controls.Add(updateRight);
-            scroll.Controls.Add(updateCard);
+            stack.Controls.Add(updateCard);
 
-            // Mode card
+            // 2. Mode card
             Panel modeCard = CreateCard();
-            modeCard.Location = new Point(12, 84);
-            modeCard.Size = new Size(990, 82);
-            modeCard.Padding = new Padding(14);
+            modeCard.AutoSize = true;
+            modeCard.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            modeCard.Margin = new Padding(0, 0, 0, 10);
+            modeCard.Padding = new Padding(14, 12, 14, 10);
 
-            Label lm = new Label() { Text = "Chọn vai trò của máy tính đang chạy phần mềm này:", UseMnemonic = false, Font = _fontBold, Location = new Point(14, 10), AutoSize = true };
-            _radServerMode = new RadioButton() { Text = "MÁY CHỦ — Cài trên LAPTOP (đang cắm dây USB với máy in nhiệt)", UseMnemonic = false, Font = _fontMain, Location = new Point(16, 40), AutoSize = true };
-            _radClientMode = new RadioButton() { Text = "MÁY TRẠM — Cài trên PC (dùng dây mạng LAN để điều khiển Laptop & in)", UseMnemonic = false, Font = _fontMain, Location = new Point(475, 40), AutoSize = true };
+            FlowLayoutPanel modeRow = MakeFlowRow(0);
+            _radServerMode = new RadioButton() { Text = "MÁY CHỦ — Cài trên LAPTOP (cắm USB máy in nhiệt)", UseMnemonic = false, Font = _fontMain, AutoSize = true, Margin = new Padding(0, 4, 24, 4) };
+            _radClientMode = new RadioButton() { Text = "MÁY TRẠM — Cài trên PC (điều khiển Laptop qua LAN)", UseMnemonic = false, Font = _fontMain, AutoSize = true, Margin = new Padding(0, 4, 0, 4) };
             _radServerMode.CheckedChanged += OnModeRadioChanged;
-            modeCard.Controls.AddRange(new Control[] { lm, _radServerMode, _radClientMode });
-            scroll.Controls.Add(modeCard);
+            modeRow.Controls.AddRange(new Control[] { _radServerMode, _radClientMode });
 
-            // Single Custom Paper Profile & Sync Card (focused on XP-80C 'custom')
+            Label lm = new Label() { Text = "Chọn vai trò của máy tính đang chạy phần mềm này:", UseMnemonic = false, Font = _fontBold, ForeColor = TextDark, Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 6) };
+            modeCard.Controls.Add(modeRow);
+            modeCard.Controls.Add(lm);
+            stack.Controls.Add(modeCard);
+
+            // 3. Single Custom Paper Profile & Sync Card
             Panel profileCard = CreateCard();
-            profileCard.Location = new Point(12, 178);
-            profileCard.Size = new Size(990, 168);
-            profileCard.Padding = new Padding(14);
+            profileCard.AutoSize = true;
+            profileCard.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            profileCard.Margin = new Padding(0, 0, 0, 10);
+            profileCard.Padding = new Padding(14, 12, 14, 12);
 
-            int py = 10;
-            AddSectionLabel(profileCard, "Thiết lập & Đồng bộ khổ in custom (XP-80C / Chrome Ctrl+P)", 14, py);
-            py += 26;
-
-            Label lpn = new Label() { Text = "Tên khổ:", AutoSize = true, Location = new Point(14, py + 4) };
-            _txtProfileName = new TextBox() { Location = new Point(76, py), Width = 140, Text = "custom" };
-
-            Label lpw = new Label() { Text = "Rộng (mm):", AutoSize = true, Location = new Point(234, py + 4) };
-            _numProfileW = new NumericUpDown() { Location = new Point(314, py), Width = 72, DecimalPlaces = 1, Minimum = 10, Maximum = 80, Value = 72 };
-
-            Label lph = new Label() { Text = "Dài (mm):", AutoSize = true, Location = new Point(404, py + 4) };
-            _numProfileH = new NumericUpDown() { Location = new Point(474, py), Width = 72, DecimalPlaces = 1, Minimum = 10, Maximum = 1000, Value = 105 };
-
-            Label lNoteW = new Label() { Text = "(XP-80C hỗ trợ Rộng tối đa 72.1 mm — khuyến nghị 72 × 105 mm)", UseMnemonic = false, Font = _fontSmall, ForeColor = TextMuted, AutoSize = true, Location = new Point(560, py + 5) };
-
-            _cboPaperProfile = new ComboBox() { Visible = false, DropDownStyle = ComboBoxStyle.DropDownList };
-            _chkProfileRoll = new CheckBox() { Visible = false, Checked = false };
-
-            profileCard.Controls.AddRange(new Control[] { lpn, _txtProfileName, lpw, _numProfileW, lph, _numProfileH, lNoteW, _cboPaperProfile, _chkProfileRoll });
-            py += 34;
-
-            FlowLayoutPanel saveTargets = new FlowLayoutPanel()
+            _lblProfileStatus = new Label()
             {
-                Location = new Point(14, py),
-                Size = new Size(960, 26),
-                WrapContents = false,
-                BackColor = Color.Transparent
-            };
-            Label lTo = new Label() { Text = "Nơi lưu / áp dụng:", Font = _fontBold, AutoSize = true, Margin = new Padding(0, 4, 10, 0) };
-            _chkSaveToServer = new CheckBox() { Text = "Lưu Máy chủ (Laptop)", AutoSize = true, Checked = true, Margin = new Padding(0, 2, 14, 0) };
-            _chkApplyLaptopPrinter = new CheckBox() { Text = "Áp dụng máy in Laptop", AutoSize = true, Checked = true, Margin = new Padding(0, 2, 14, 0) };
-            _chkSaveToClient = new CheckBox() { Text = "Lưu Máy trạm (PC)", AutoSize = true, Checked = true, Margin = new Padding(0, 2, 14, 0) };
-            _chkApplyPcPrinter = new CheckBox() { Text = "Áp dụng máy in PC (Ctrl+P)", AutoSize = true, Checked = true, Margin = new Padding(0, 2, 0, 0) };
-            saveTargets.Controls.AddRange(new Control[] { lTo, _chkSaveToServer, _chkApplyLaptopPrinter, _chkSaveToClient, _chkApplyPcPrinter });
-            profileCard.Controls.Add(saveTargets);
-            py += 30;
-
-            FlowLayoutPanel profBtns = new FlowLayoutPanel()
-            {
-                Location = new Point(14, py),
+                Text = "Chọn nơi lưu bên trên rồi bấm 'Lưu & Đồng bộ khổ custom'.",
+                UseMnemonic = false,
+                Font = _fontSmall,
+                ForeColor = TextMuted,
+                Dock = DockStyle.Top,
                 AutoSize = true,
-                WrapContents = false,
-                BackColor = Color.Transparent
+                Padding = new Padding(0, 6, 0, 0)
             };
+
+            FlowLayoutPanel profBtns = MakeFlowRow(2);
             Button btnSaveProf = MakeFlatButton("Lưu & Đồng bộ khổ custom", SuccessGreen, Color.White, 195, 32);
-            btnSaveProf.AutoSize = true; btnSaveProf.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnSaveProf.Padding = new Padding(12, 4, 12, 4); btnSaveProf.Margin = new Padding(0, 0, 8, 0);
+            btnSaveProf.AutoSize = true; btnSaveProf.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnSaveProf.Padding = new Padding(12, 5, 12, 5); btnSaveProf.Margin = new Padding(0, 0, 8, 4);
             btnSaveProf.Click += OnSaveAndSyncPaperProfileClick;
 
             Button btnPullProf = MakeFlatButton("Lấy từ Máy chủ", PrimaryBlue, Color.White, 130, 32);
-            btnPullProf.AutoSize = true; btnPullProf.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnPullProf.Padding = new Padding(12, 4, 12, 4); btnPullProf.Margin = new Padding(0, 0, 8, 0);
+            btnPullProf.AutoSize = true; btnPullProf.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnPullProf.Padding = new Padding(12, 5, 12, 5); btnPullProf.Margin = new Padding(0, 0, 8, 4);
             btnPullProf.Click += OnPullProfilesFromServerClick;
 
             Button btnOpenFormTool = MakeFlatButton("Công cụ tạo / xóa khổ (CMD)", Color.FromArgb(124, 58, 237), Color.White, 195, 32);
-            btnOpenFormTool.AutoSize = true; btnOpenFormTool.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnOpenFormTool.Padding = new Padding(12, 4, 12, 4); btnOpenFormTool.Margin = new Padding(0, 0, 12, 0);
+            btnOpenFormTool.AutoSize = true; btnOpenFormTool.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnOpenFormTool.Padding = new Padding(12, 5, 12, 5); btnOpenFormTool.Margin = new Padding(0, 0, 8, 4);
             btnOpenFormTool.Click += delegate
             {
                 string prn = (_config.Mode == (int)AppMode.Server)
@@ -1427,128 +1433,175 @@ namespace HadoPrint
                     dlg.ShowDialog(this);
                 }
             };
-
             profBtns.Controls.AddRange(new Control[] { btnSaveProf, btnPullProf, btnOpenFormTool });
-            profileCard.Controls.Add(profBtns);
 
-            _lblProfileStatus = new Label()
+            FlowLayoutPanel saveTargets = MakeFlowRow(6);
+            Label lTo = MakeFlowLabel("Nơi lưu / áp dụng:", _fontBold, TextDark);
+            _chkSaveToServer = new CheckBox() { Text = "Lưu Máy chủ (Laptop)", UseMnemonic = false, AutoSize = true, Checked = true, Margin = new Padding(0, 5, 14, 4) };
+            _chkApplyLaptopPrinter = new CheckBox() { Text = "Áp dụng máy in Laptop", UseMnemonic = false, AutoSize = true, Checked = true, Margin = new Padding(0, 5, 14, 4) };
+            _chkSaveToClient = new CheckBox() { Text = "Lưu Máy trạm (PC)", UseMnemonic = false, AutoSize = true, Checked = true, Margin = new Padding(0, 5, 14, 4) };
+            _chkApplyPcPrinter = new CheckBox() { Text = "Áp dụng máy in PC (Ctrl+P)", UseMnemonic = false, AutoSize = true, Checked = true, Margin = new Padding(0, 5, 0, 4) };
+            saveTargets.Controls.AddRange(new Control[] { lTo, _chkSaveToServer, _chkApplyLaptopPrinter, _chkSaveToClient, _chkApplyPcPrinter });
+
+            FlowLayoutPanel profInputs = MakeFlowRow(6);
+            _txtProfileName = new TextBox() { Width = 160, Text = "custom", Margin = new Padding(0, 3, 14, 4) };
+            _numProfileW = new NumericUpDown() { Width = 84, DecimalPlaces = 1, Minimum = 10, Maximum = 80, Value = 72, Margin = new Padding(0, 3, 14, 4) };
+            _numProfileH = new NumericUpDown() { Width = 84, DecimalPlaces = 1, Minimum = 10, Maximum = 1000, Value = 105, Margin = new Padding(0, 3, 14, 4) };
+            Label lNoteW = new Label() { Text = "(XP-80C tối đa Rộng 72.1 mm — khuyến nghị 72 × 105 mm)", UseMnemonic = false, Font = _fontSmall, ForeColor = TextMuted, AutoSize = true, Margin = new Padding(0, 7, 0, 4) };
+            _cboPaperProfile = new ComboBox() { Visible = false, DropDownStyle = ComboBoxStyle.DropDownList };
+            _chkProfileRoll = new CheckBox() { Visible = false, Checked = false };
+            profInputs.Controls.AddRange(new Control[]
             {
-                Text = "Chọn nơi lưu bên trên rồi bấm 'Lưu & Đồng bộ khổ custom'.",
-                UseMnemonic = false,
-                Font = _fontSmall,
-                ForeColor = TextMuted,
-                Location = new Point(14, py + 40),
-                Size = new Size(950, 20),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
-            };
+                MakeFlowLabel("Tên khổ:", _fontMain, TextDark), _txtProfileName,
+                MakeFlowLabel("Rộng (mm):", _fontMain, TextDark), _numProfileW,
+                MakeFlowLabel("Dài (mm):", _fontMain, TextDark), _numProfileH,
+                lNoteW, _cboPaperProfile, _chkProfileRoll
+            });
+
+            Label lProfTitle = new Label() { Text = "Thiết lập & Đồng bộ khổ in custom (XP-80C / Chrome Ctrl+P)", UseMnemonic = false, Font = _fontBold, ForeColor = TextDark, Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 8) };
             profileCard.Controls.Add(_lblProfileStatus);
-            scroll.Controls.Add(profileCard);
+            profileCard.Controls.Add(profBtns);
+            profileCard.Controls.Add(saveTargets);
+            profileCard.Controls.Add(profInputs);
+            profileCard.Controls.Add(lProfTitle);
+            stack.Controls.Add(profileCard);
 
-            // Server config box
+            // 4A. Server config box (DPI-safe FlowLayout rows)
             _pnlServerBox = CreateCard();
-            _pnlServerBox.Location = new Point(12, 358);
-            _pnlServerBox.Size = new Size(990, 440);
-            _pnlServerBox.Padding = new Padding(14);
+            _pnlServerBox.AutoSize = true;
+            _pnlServerBox.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            _pnlServerBox.Margin = new Padding(0, 0, 0, 10);
+            _pnlServerBox.Padding = new Padding(14, 12, 14, 14);
 
-            int sy = 12;
-            AddSectionLabel(_pnlServerBox, "Thông tin Máy chủ trên Laptop", 14, sy); sy += 24;
-            _lblServerLanInfo = new Label();
-            _lblServerLanInfo.Location = new Point(14, sy);
-            _lblServerLanInfo.Size = new Size(760, 26);
-            _lblServerLanInfo.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
-            _lblServerLanInfo.ForeColor = PrimaryBlue;
-            _pnlServerBox.Controls.Add(_lblServerLanInfo);
+            _txtServerLog = new TextBox()
+            {
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Vertical,
+                Font = new Font("Consolas", 8.8f),
+                Dock = DockStyle.Top,
+                Height = 128
+            };
+            Label lSrvLog = new Label() { Text = "Nhật ký hoạt động Máy chủ", UseMnemonic = false, Font = _fontBold, ForeColor = TextDark, Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 10, 0, 6) };
 
+            FlowLayoutPanel shareRow = MakeFlowRow(6);
+            _txtShareName = new TextBox() { Width = 180, Text = "MayInNhiet", Margin = new Padding(0, 3, 12, 4) };
+            Button btnSetupFw = MakeFlatButton("Mở Firewall & Chia sẻ máy in (Admin)", SuccessGreen, Color.White, 270, 34);
+            btnSetupFw.AutoSize = true; btnSetupFw.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnSetupFw.Padding = new Padding(14, 6, 14, 6); btnSetupFw.Margin = new Padding(0, 0, 0, 4);
+            btnSetupFw.Click += OnSetupLaptopFirewallShare;
+            shareRow.Controls.AddRange(new Control[] { MakeFlowLabel("Tên chia sẻ máy in:", _fontMain, TextDark), _txtShareName, btnSetupFw });
+            Label lShareTitle = new Label() { Text = "Cấu hình 1 lần để PC in bằng lệnh Ctrl+P gốc (Windows Sharing & Firewall)", UseMnemonic = false, Font = _fontBold, ForeColor = TextDark, Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 10, 0, 6) };
+
+            FlowLayoutPanel saveSrvRow = MakeFlowRow(6);
+            Button btnSaveServer = MakeFlatButton("Lưu cài đặt & Khởi động lại Máy chủ", PrimaryBlue, Color.White, 270, 34);
+            btnSaveServer.AutoSize = true; btnSaveServer.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnSaveServer.Padding = new Padding(14, 6, 14, 6);
+            btnSaveServer.Click += OnSaveServerSettings;
+            saveSrvRow.Controls.Add(btnSaveServer);
+
+            FlowLayoutPanel trayRow = MakeFlowRow(8);
+            _chkAutoStart = new CheckBox() { Text = "Tự khởi động cùng Windows (ẩn dưới khay hệ thống)", UseMnemonic = false, AutoSize = true, Margin = new Padding(0, 4, 22, 4) };
+            _chkCloseToTray = new CheckBox() { Text = "Thu nhỏ xuống khay khi bấm dấu X (giữ kết nối in liên tục)", UseMnemonic = false, AutoSize = true, Checked = true, Margin = new Padding(0, 4, 0, 4) };
+            trayRow.Controls.AddRange(new Control[] { _chkAutoStart, _chkCloseToTray });
+
+            FlowLayoutPanel portsRow = MakeFlowRow(8);
+            _numHttpPort = new NumericUpDown() { Width = 84, Minimum = 1024, Maximum = 65535, Value = 9105, Margin = new Padding(0, 3, 14, 4) };
+            _numRawPort = new NumericUpDown() { Width = 84, Minimum = 1024, Maximum = 65535, Value = 9100, Margin = new Padding(0, 3, 14, 4) };
+            _chkEnableRaw = new CheckBox() { Text = "Bật cổng RAW TCP (POS / Ctrl+P)", UseMnemonic = false, AutoSize = true, Checked = true, Margin = new Padding(0, 5, 14, 4) };
+            _txtServerPin = new TextBox() { Width = 120, Margin = new Padding(0, 3, 0, 4) };
+            portsRow.Controls.AddRange(new Control[]
+            {
+                MakeFlowLabel("Cổng HTTP LAN:", _fontMain, TextDark), _numHttpPort,
+                MakeFlowLabel("Cổng RAW TCP:", _fontMain, TextDark), _numRawPort,
+                _chkEnableRaw,
+                MakeFlowLabel("Mã PIN (tùy chọn):", _fontMain, TextDark), _txtServerPin
+            });
+
+            FlowLayoutPanel ipRow = MakeFlowRow(8);
+            _lblServerLanInfo = new Label() { Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = PrimaryBlue, AutoSize = true, Margin = new Padding(0, 5, 16, 4) };
             Button btnCopyIp = MakeFlatButton("Copy IP", Color.FromArgb(226, 232, 240), TextDark, 84, 28);
-            btnCopyIp.Location = new Point(790, sy - 2);
+            btnCopyIp.AutoSize = true; btnCopyIp.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnCopyIp.Padding = new Padding(12, 4, 12, 4);
             btnCopyIp.Click += delegate
             {
                 Clipboard.SetText(SystemSetup.GetPrimaryLanIp());
                 SetFooter("Đã sao chép địa chỉ IP: " + SystemSetup.GetPrimaryLanIp());
             };
-            _pnlServerBox.Controls.Add(btnCopyIp);
-            sy += 34;
+            ipRow.Controls.AddRange(new Control[] { _lblServerLanInfo, btnCopyIp });
 
-            Label lh = new Label() { Text = "Cổng HTTP LAN:", AutoSize = true, Location = new Point(14, sy + 4) };
-            _numHttpPort = new NumericUpDown() { Location = new Point(124, sy), Width = 78, Minimum = 1024, Maximum = 65535, Value = 9105 };
-            Label lr = new Label() { Text = "Cổng RAW TCP:", AutoSize = true, Location = new Point(222, sy + 4) };
-            _numRawPort = new NumericUpDown() { Location = new Point(328, sy), Width = 78, Minimum = 1024, Maximum = 65535, Value = 9100 };
-            _chkEnableRaw = new CheckBox() { Text = "Bật cổng RAW TCP (POS / Ctrl+P)", AutoSize = true, Location = new Point(422, sy + 3), Checked = true };
-            Label lp = new Label() { Text = "Mã PIN (tùy chọn):", AutoSize = true, Location = new Point(662, sy + 4) };
-            _txtServerPin = new TextBox() { Location = new Point(782, sy), Width = 120 };
-            _pnlServerBox.Controls.AddRange(new Control[] { lh, _numHttpPort, lr, _numRawPort, _chkEnableRaw, lp, _txtServerPin });
-            sy += 36;
-
-            _chkAutoStart = new CheckBox() { Text = "Tự khởi động cùng Windows (ẩn dưới khay hệ thống)", AutoSize = true, Location = new Point(14, sy) };
-            _chkCloseToTray = new CheckBox() { Text = "Thu nhỏ xuống khay khi bấm dấu X (giữ kết nối in liên tục)", AutoSize = true, Location = new Point(380, sy), Checked = true };
-            _pnlServerBox.Controls.AddRange(new Control[] { _chkAutoStart, _chkCloseToTray });
-            sy += 34;
-
-            Button btnSaveServer = MakeFlatButton("Lưu cài đặt & Khởi động lại Máy chủ", PrimaryBlue, Color.White, 270, 36);
-            btnSaveServer.Location = new Point(14, sy);
-            btnSaveServer.Click += OnSaveServerSettings;
-            _pnlServerBox.Controls.Add(btnSaveServer);
-            sy += 50;
-
-            AddSectionLabel(_pnlServerBox, "Cấu hình 1 lần để PC in bằng lệnh Ctrl+P gốc (Windows Sharing & Firewall)", 14, sy); sy += 24;
-            Label lsh = new Label() { Text = "Tên chia sẻ máy in:", AutoSize = true, Location = new Point(14, sy + 5) };
-            _txtShareName = new TextBox() { Location = new Point(142, sy + 2), Width = 180, Text = "MayInNhiet" };
-            Button btnSetupFw = MakeFlatButton("Mở Firewall & Chia sẻ máy in (Admin)", SuccessGreen, Color.White, 270, 34);
-            btnSetupFw.Location = new Point(338, sy - 2);
-            btnSetupFw.Click += OnSetupLaptopFirewallShare;
-            _pnlServerBox.Controls.AddRange(new Control[] { lsh, _txtShareName, btnSetupFw });
-            sy += 46;
-
-            AddSectionLabel(_pnlServerBox, "Nhật ký hoạt động Máy chủ", 14, sy); sy += 22;
-            _txtServerLog = new TextBox();
-            _txtServerLog.Multiline = true;
-            _txtServerLog.ReadOnly = true;
-            _txtServerLog.ScrollBars = ScrollBars.Vertical;
-            _txtServerLog.Font = new Font("Consolas", 8.8f);
-            _txtServerLog.Location = new Point(14, sy);
-            _txtServerLog.Size = new Size(968, 128);
-            _txtServerLog.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            Label lSrvTitle = new Label() { Text = "Thông tin Máy chủ trên Laptop", UseMnemonic = false, Font = _fontBold, ForeColor = TextDark, Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 6) };
             _pnlServerBox.Controls.Add(_txtServerLog);
-            scroll.Controls.Add(_pnlServerBox);
+            _pnlServerBox.Controls.Add(lSrvLog);
+            _pnlServerBox.Controls.Add(shareRow);
+            _pnlServerBox.Controls.Add(lShareTitle);
+            _pnlServerBox.Controls.Add(saveSrvRow);
+            _pnlServerBox.Controls.Add(trayRow);
+            _pnlServerBox.Controls.Add(portsRow);
+            _pnlServerBox.Controls.Add(ipRow);
+            _pnlServerBox.Controls.Add(lSrvTitle);
+            stack.Controls.Add(_pnlServerBox);
 
-            // Client config box (streamlined: LAN + TCP 9100 Ctrl+P only)
+            // 4B. Client config box (DPI-safe FlowLayout rows)
             _pnlClientBox = CreateCard();
-            _pnlClientBox.Location = new Point(12, 358);
-            _pnlClientBox.Size = new Size(990, 415);
-            _pnlClientBox.Padding = new Padding(14);
+            _pnlClientBox.AutoSize = true;
+            _pnlClientBox.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            _pnlClientBox.Margin = new Padding(0, 0, 0, 10);
+            _pnlClientBox.Padding = new Padding(14, 12, 14, 14);
 
-            scroll.Resize += delegate
+            Label lTip = new Label()
             {
-                int w = Math.Max(920, scroll.ClientSize.Width - 28);
-                updateCard.Width = w;
-                modeCard.Width = w;
-                profileCard.Width = w;
-                _pnlServerBox.Width = w;
-                _pnlClientBox.Width = w;
-                if (_txtServerLog != null) _txtServerLog.Width = w - 28;
-                if (_lstDiscovered != null) _lstDiscovered.Width = w - 28;
+                UseMnemonic = false,
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                Font = _fontSmall,
+                ForeColor = TextMuted,
+                Padding = new Padding(0, 6, 0, 0),
+                Text = "Mẹo: Khi in Ctrl+P trên Chrome, chọn khổ 'custom' (lề: Không có). Dùng nút 'Công cụ tạo / xóa khổ (CMD)' phía trên nếu cần đổi kích thước 'custom'."
             };
 
-            int cy = 12;
-            AddSectionLabel(_pnlClientBox, "Kết nối tới Laptop cắm máy in (qua mạng LAN)", 14, cy); cy += 26;
-            Label lch = new Label() { Text = "IP Laptop:", AutoSize = true, Location = new Point(14, cy + 4) };
-            _txtClientHost = new TextBox() { Location = new Point(88, cy), Width = 190 };
-            Label lcp = new Label() { Text = "Cổng:", AutoSize = true, Location = new Point(294, cy + 4) };
-            _numClientPort = new NumericUpDown() { Location = new Point(338, cy), Width = 78, Minimum = 1024, Maximum = 65535, Value = 9105 };
-            Label lpin = new Label() { Text = "Mã PIN:", AutoSize = true, Location = new Point(432, cy + 4) };
-            _txtClientPin = new TextBox() { Location = new Point(488, cy), Width = 120 };
-            Button btnSaveClient = MakeFlatButton("Lưu & Kết nối", PrimaryBlue, Color.White, 130, 32);
-            btnSaveClient.Location = new Point(626, cy - 3);
-            btnSaveClient.Click += OnSaveClientSettings;
-            Button btnDiscover = MakeFlatButton("Tìm Laptop tự động", SuccessGreen, Color.White, 155, 32);
-            btnDiscover.Location = new Point(768, cy - 3);
-            btnDiscover.Click += OnDiscoverServers;
-            _pnlClientBox.Controls.AddRange(new Control[] { lch, _txtClientHost, lcp, _numClientPort, lpin, _txtClientPin, btnSaveClient, btnDiscover });
-            cy += 42;
+            FlowLayoutPanel paperActions = MakeFlowRow(4);
+            Button btnSyncPaper = MakeFlatButton("Đồng bộ khổ giấy từ Laptop", SuccessGreen, Color.White, 210, 30);
+            btnSyncPaper.AutoSize = true; btnSyncPaper.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnSyncPaper.Padding = new Padding(12, 5, 12, 5); btnSyncPaper.Margin = new Padding(0, 0, 8, 4);
+            btnSyncPaper.Click += OnSyncPaperSizeClick;
 
-            Label ld = new Label() { Text = "Laptop tìm thấy trong mạng LAN (bấm đúp để chọn):", UseMnemonic = false, Font = _fontSmall, ForeColor = TextMuted, Location = new Point(14, cy), AutoSize = true };
-            cy += 20;
-            _lstDiscovered = new ListBox() { Location = new Point(14, cy), Size = new Size(956, 72), Font = _fontMain };
+            Button btnOpenPref = MakeFlatButton("Mở Printing Preferences", Color.FromArgb(226, 232, 240), TextDark, 180, 30);
+            btnOpenPref.AutoSize = true; btnOpenPref.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnOpenPref.Padding = new Padding(12, 5, 12, 5); btnOpenPref.Margin = new Padding(0, 0, 8, 4);
+            btnOpenPref.Click += delegate
+            {
+                string m;
+                SystemSetup.OpenPrinterPreferences(_txtPcNewPrinter.Text.Trim(), out m);
+                SetFooter(m);
+            };
+
+            Button btnOpenProp = MakeFlatButton("Mở Properties (Device Settings)", Color.FromArgb(226, 232, 240), TextDark, 210, 30);
+            btnOpenProp.AutoSize = true; btnOpenProp.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnOpenProp.Padding = new Padding(12, 5, 12, 5); btnOpenProp.Margin = new Padding(0, 0, 0, 4);
+            btnOpenProp.Click += delegate
+            {
+                string m;
+                SystemSetup.OpenPrinterProperties(_txtPcNewPrinter.Text.Trim(), out m);
+                SetFooter(m);
+            };
+            paperActions.Controls.AddRange(new Control[] { btnSyncPaper, btnOpenPref, btnOpenProp });
+
+            FlowLayoutPanel tcpRow = MakeFlowRow(8);
+            _txtPcNewPrinter = new TextBox() { Width = 170, Text = "MayInNhiet_LAN", Margin = new Padding(0, 3, 12, 4) };
+            _cboPcDriver = new ComboBox() { Width = 230, DropDownStyle = ComboBoxStyle.DropDown, Margin = new Padding(0, 3, 10, 4) };
+            Button btnReloadDrv = MakeFlatButton("Tải lại", Color.FromArgb(226, 232, 240), TextDark, 68, 30);
+            btnReloadDrv.AutoSize = true; btnReloadDrv.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnReloadDrv.Padding = new Padding(10, 4, 10, 4); btnReloadDrv.Margin = new Padding(0, 0, 8, 4);
+            btnReloadDrv.Click += delegate { RefreshPcDriverList(); };
+            Button btnAddTcp = MakeFlatButton("Tạo / Cập nhật máy in TCP 9100", PrimaryBlue, Color.White, 220, 32);
+            btnAddTcp.AutoSize = true; btnAddTcp.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnAddTcp.Padding = new Padding(12, 5, 12, 5); btnAddTcp.Margin = new Padding(0, 0, 0, 4);
+            btnAddTcp.Click += OnInstallRawTcpPrinter;
+            tcpRow.Controls.AddRange(new Control[]
+            {
+                MakeFlowLabel("Tên máy in PC:", _fontMain, TextDark), _txtPcNewPrinter,
+                MakeFlowLabel("Driver trên PC:", _fontMain, TextDark), _cboPcDriver,
+                btnReloadDrv, btnAddTcp
+            });
+
+            _lblLaptopDriverInfo = new Label() { Text = "Driver đang dùng trên Laptop: (chưa kết nối)", UseMnemonic = false, Font = _fontSmall, ForeColor = PrimaryBlue, Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 6) };
+            Label lc2 = new Label() { Text = "Cách chính (Khuyên dùng) — Máy in mạng TCP 9100 (dùng đúng driver giống Laptop, vd: XP-80C):", UseMnemonic = false, Font = _fontBold, ForeColor = SuccessGreen, Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 4) };
+            Label lCtrlP = new Label() { Text = "Cài đặt in trực tiếp bằng lệnh Ctrl+P trên PC", UseMnemonic = false, Font = _fontBold, ForeColor = TextDark, Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 12, 0, 6) };
+
+            _lstDiscovered = new ListBox() { Dock = DockStyle.Top, Height = 76, Font = _fontMain };
             _lstDiscovered.DoubleClick += delegate
             {
                 if (_lstDiscovered.SelectedIndex >= 0 && _lstDiscovered.SelectedIndex < _discoveredServers.Count)
@@ -1559,77 +1612,53 @@ namespace HadoPrint
                     OnSaveClientSettings(this, EventArgs.Empty);
                 }
             };
-            _pnlClientBox.Controls.AddRange(new Control[] { ld, _lstDiscovered });
-            cy += 86;
+            Label ld = new Label() { Text = "Laptop tìm thấy trong mạng LAN (bấm đúp để chọn):", UseMnemonic = false, Font = _fontSmall, ForeColor = TextMuted, Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 6, 0, 4) };
 
-            AddSectionLabel(_pnlClientBox, "Cài đặt in trực tiếp bằng lệnh Ctrl+P trên PC", 14, cy); cy += 26;
-
-            // PRIMARY Method: RAW TCP 9100 with matching driver (e.g. XP-80C)
-            Label lc2 = new Label() { Text = "Cách chính (Khuyên dùng) — Máy in mạng TCP 9100 (dùng đúng driver giống Laptop, vd: XP-80C):", UseMnemonic = false, Font = _fontBold, ForeColor = SuccessGreen, Location = new Point(14, cy), AutoSize = true };
-            cy += 22;
-            _lblLaptopDriverInfo = new Label() { Text = "Driver đang dùng trên Laptop: (chưa kết nối)", UseMnemonic = false, Font = _fontSmall, ForeColor = PrimaryBlue, Location = new Point(14, cy), AutoSize = true };
-            cy += 22;
-            Label lnp = new Label() { Text = "Tên máy in PC:", AutoSize = true, Location = new Point(14, cy + 5) };
-            _txtPcNewPrinter = new TextBox() { Location = new Point(116, cy + 2), Width = 160, Text = "MayInNhiet_LAN" };
-            Label ldr = new Label() { Text = "Driver trên PC:", AutoSize = true, Location = new Point(288, cy + 5) };
-            _cboPcDriver = new ComboBox() { Location = new Point(388, cy + 2), Width = 240, DropDownStyle = ComboBoxStyle.DropDown };
-            Button btnReloadDrv = MakeFlatButton("Tải lại", Color.FromArgb(226, 232, 240), TextDark, 68, 30);
-            btnReloadDrv.AutoSize = true; btnReloadDrv.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnReloadDrv.Padding = new Padding(10, 4, 10, 4);
-            btnReloadDrv.Location = new Point(638, cy - 1);
-            btnReloadDrv.Click += delegate { RefreshPcDriverList(); };
-            Button btnAddTcp = MakeFlatButton("Tạo / Cập nhật máy in TCP 9100", PrimaryBlue, Color.White, 220, 32);
-            btnAddTcp.AutoSize = true; btnAddTcp.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnAddTcp.Padding = new Padding(10, 4, 10, 4);
-            btnAddTcp.Location = new Point(718, cy - 2);
-            btnAddTcp.Click += OnInstallRawTcpPrinter;
-            _pnlClientBox.Controls.AddRange(new Control[] { lc2, _lblLaptopDriverInfo, lnp, _txtPcNewPrinter, ldr, _cboPcDriver, btnReloadDrv, btnAddTcp });
-            cy += 38;
-
-            FlowLayoutPanel paperActions = new FlowLayoutPanel()
+            FlowLayoutPanel connRow = MakeFlowRow(6);
+            _txtClientHost = new TextBox() { Width = 180, Margin = new Padding(0, 3, 12, 4) };
+            _numClientPort = new NumericUpDown() { Width = 84, Minimum = 1024, Maximum = 65535, Value = 9105, Margin = new Padding(0, 3, 12, 4) };
+            _txtClientPin = new TextBox() { Width = 120, Margin = new Padding(0, 3, 12, 4) };
+            Button btnSaveClient = MakeFlatButton("Lưu & Kết nối", PrimaryBlue, Color.White, 130, 32);
+            btnSaveClient.AutoSize = true; btnSaveClient.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnSaveClient.Padding = new Padding(12, 5, 12, 5); btnSaveClient.Margin = new Padding(0, 0, 8, 4);
+            btnSaveClient.Click += OnSaveClientSettings;
+            Button btnDiscover = MakeFlatButton("Tìm Laptop tự động", SuccessGreen, Color.White, 155, 32);
+            btnDiscover.AutoSize = true; btnDiscover.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnDiscover.Padding = new Padding(12, 5, 12, 5); btnDiscover.Margin = new Padding(0, 0, 0, 4);
+            btnDiscover.Click += OnDiscoverServers;
+            connRow.Controls.AddRange(new Control[]
             {
-                Location = new Point(14, cy),
-                AutoSize = true,
-                WrapContents = false,
-                BackColor = Color.Transparent
-            };
-            Button btnSyncPaper = MakeFlatButton("Đồng bộ khổ giấy từ Laptop", SuccessGreen, Color.White, 210, 30);
-            btnSyncPaper.AutoSize = true; btnSyncPaper.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnSyncPaper.Padding = new Padding(10, 4, 10, 4); btnSyncPaper.Margin = new Padding(0, 0, 8, 0);
-            btnSyncPaper.Click += OnSyncPaperSizeClick;
+                MakeFlowLabel("IP Laptop:", _fontMain, TextDark), _txtClientHost,
+                MakeFlowLabel("Cổng:", _fontMain, TextDark), _numClientPort,
+                MakeFlowLabel("Mã PIN:", _fontMain, TextDark), _txtClientPin,
+                btnSaveClient, btnDiscover
+            });
 
-            Button btnOpenPref = MakeFlatButton("Mở Printing Preferences", Color.FromArgb(226, 232, 240), TextDark, 180, 30);
-            btnOpenPref.AutoSize = true; btnOpenPref.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnOpenPref.Padding = new Padding(10, 4, 10, 4); btnOpenPref.Margin = new Padding(0, 0, 8, 0);
-            btnOpenPref.Click += delegate
-            {
-                string m;
-                SystemSetup.OpenPrinterPreferences(_txtPcNewPrinter.Text.Trim(), out m);
-                SetFooter(m);
-            };
-
-            Button btnOpenProp = MakeFlatButton("Mở Properties (Device Settings)", Color.FromArgb(226, 232, 240), TextDark, 210, 30);
-            btnOpenProp.AutoSize = true; btnOpenProp.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnOpenProp.Padding = new Padding(10, 4, 10, 4); btnOpenProp.Margin = new Padding(0);
-            btnOpenProp.Click += delegate
-            {
-                string m;
-                SystemSetup.OpenPrinterProperties(_txtPcNewPrinter.Text.Trim(), out m);
-                SetFooter(m);
-            };
-            paperActions.Controls.AddRange(new Control[] { btnSyncPaper, btnOpenPref, btnOpenProp });
-            _pnlClientBox.Controls.Add(paperActions);
-            cy += 40;
-
-            // Clean tip right below action buttons (no Watch Folder / SMB clutter)
-            Label lTip = new Label();
-            lTip.UseMnemonic = false;
-            lTip.Location = new Point(14, cy + 4);
-            lTip.Size = new Size(940, 22);
-            lTip.Font = _fontSmall;
-            lTip.ForeColor = TextMuted;
-            lTip.Text = "Mẹo: Khi in Ctrl+P trên Chrome, chọn khổ 'custom' (lề: Không có). Dùng nút 'Công cụ tạo / xóa khổ (CMD)' phía trên nếu cần đổi kích thước 'custom'.";
-            _pnlClientBox.Controls.Add(lTip);
-
+            Label lCliTitle = new Label() { Text = "Kết nối tới Laptop cắm máy in (qua mạng LAN)", UseMnemonic = false, Font = _fontBold, ForeColor = TextDark, Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 6) };
             _txtPcShareName = new TextBox() { Visible = false, Text = "MayInNhiet" };
 
-            scroll.Controls.Add(_pnlClientBox);
-            page.Controls.Add(scroll);
+            _pnlClientBox.Controls.Add(lTip);
+            _pnlClientBox.Controls.Add(paperActions);
+            _pnlClientBox.Controls.Add(tcpRow);
+            _pnlClientBox.Controls.Add(_lblLaptopDriverInfo);
+            _pnlClientBox.Controls.Add(lc2);
+            _pnlClientBox.Controls.Add(lCtrlP);
+            _pnlClientBox.Controls.Add(_lstDiscovered);
+            _pnlClientBox.Controls.Add(ld);
+            _pnlClientBox.Controls.Add(connRow);
+            _pnlClientBox.Controls.Add(lCliTitle);
+            _pnlClientBox.Controls.Add(_txtPcShareName);
+            stack.Controls.Add(_pnlClientBox);
+
+            stack.Resize += delegate
+            {
+                int w = Math.Max(780, stack.ClientSize.Width - 36);
+                updateCard.Width = w;
+                modeCard.MinimumSize = new Size(w, 0); modeCard.MaximumSize = new Size(w, 5000); modeCard.Width = w;
+                profileCard.MinimumSize = new Size(w, 0); profileCard.MaximumSize = new Size(w, 5000); profileCard.Width = w;
+                _pnlServerBox.MinimumSize = new Size(w, 0); _pnlServerBox.MaximumSize = new Size(w, 5000); _pnlServerBox.Width = w;
+                _pnlClientBox.MinimumSize = new Size(w, 0); _pnlClientBox.MaximumSize = new Size(w, 5000); _pnlClientBox.Width = w;
+            };
+
+            page.Controls.Add(stack);
         }
 
         private void LoadConfigToUi()
@@ -3557,8 +3586,9 @@ namespace HadoPrint
             g.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             g.MultiSelect = false;
             g.EnableHeadersVisualStyles = false;
-            g.ColumnHeadersHeight = 34;
+            g.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
             g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+            g.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False;
             g.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
             g.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
             g.ColumnHeadersDefaultCellStyle.ForeColor = TextMuted;

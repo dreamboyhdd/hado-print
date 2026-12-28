@@ -857,7 +857,11 @@ namespace HadoPrint
                     }
                     else
                     {
-                        scale = Math.Min(usableW / Math.Max(1, bmp.Width), usableH / Math.Max(1, bmp.Height));
+                        // For continuous / auto-length thermal prints, always fill usableW so short tickets don't shrink & shift right
+                        if (opts.IsContinuousRoll || opts.PaperHeightMm <= 10)
+                            scale = usableW / Math.Max(1, bmp.Width);
+                        else
+                            scale = Math.Min(usableW / Math.Max(1, bmp.Width), usableH / Math.Max(1, bmp.Height));
                     }
 
                     float dw = Math.Min(maxHardwareW, bmp.Width * scale);
@@ -865,9 +869,9 @@ namespace HadoPrint
                     float dx = margin;
                     float dy = margin;
 
-                    if (opts.AutoCenter)
+                    if (opts.AutoCenter && dw < usableW * 0.96f)
                     {
-                        dx = Math.Max(0, (maxHardwareW - dw) / 2f);
+                        dx = margin + Math.Max(0, (usableW - dw) / 2f);
                     }
 
                     // Ensure we NEVER draw past maxHardwareW (stops right-to-left circular wraparound on XP-80C!)

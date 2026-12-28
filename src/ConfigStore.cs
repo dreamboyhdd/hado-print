@@ -106,14 +106,14 @@ namespace HadoPrint
                             {
                                 cfg.ActivePaperProfileName = cfg.PaperProfiles[0].Name;
                             }
-                            // Upgrade v1/v2 config: enable ESC/POS + auto-length template cut by default
-                            if (text.IndexOf("\"ConfigVersion\"", StringComparison.OrdinalIgnoreCase) < 0 || cfg.ConfigVersion < 3)
+                            // Upgrade v1..v3 config: ensure ESC/POS + auto-length template cut by default
+                            if (text.IndexOf("\"ConfigVersion\"", StringComparison.OrdinalIgnoreCase) < 0 || cfg.ConfigVersion < 4)
                             {
                                 cfg.AutoCutAfterPrint = true;
                                 cfg.UseEscPosRaster = true;
                                 cfg.CustomWidthMm = 72;
                                 cfg.CustomHeightMm = 0;
-                                cfg.ConfigVersion = 3;
+                                cfg.ConfigVersion = 4;
                                 SaveConfig(cfg);
                             }
                             return cfg;
