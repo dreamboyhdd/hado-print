@@ -7,7 +7,7 @@ namespace HadoPrint
     public static class AppMeta
     {
         public const string AppName = "Hado Print";
-        public const string AppVersion = "1.0.9";
+        public const string AppVersion = "1.0.10";
         public const string GitHubRepo = "dreamboyhdd/hado-print";
     }
 
@@ -310,14 +310,14 @@ namespace HadoPrint
             CustomHeightMm = 0;
             DefaultConvertMono = false;
             DefaultDithering = false;
-            DefaultThreshold = 185;
+            DefaultThreshold = 155;
             DefaultDpi = 203;
             DefaultFitToPage = true;
             DefaultMarginMm = 1;
             AutoCutAfterPrint = true;
             UseEscPosRaster = true;
             FeedLinesAfterPrint = 0;
-            ConfigVersion = 5;
+            ConfigVersion = 6;
             EnableWatchFolder = false;
             WatchFolderPath = "";
             AutoCheckUpdate = true;
@@ -333,6 +333,7 @@ namespace HadoPrint
         }
     }
 }
+
 
 
 

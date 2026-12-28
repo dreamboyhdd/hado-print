@@ -589,7 +589,7 @@ namespace HadoPrint
                 if (opts.UseEscPosRaster)
                 {
                     modeLabel = "ESC/POS Raster";
-                    int thr = opts.Threshold >= 165 ? opts.Threshold : 185;
+                    int thr = (opts.Threshold >= 100 && opts.Threshold <= 230) ? opts.Threshold : 155;
                     int feed = Math.Max(0, Math.Min(10, opts.FeedLinesAfterPrint));
                     byte[] escPosBytes = PdfAndImageRenderer.BuildEscPosRasterJob(
                         pages,

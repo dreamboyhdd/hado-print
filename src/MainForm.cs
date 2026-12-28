@@ -113,6 +113,7 @@ namespace HadoPrint
         private CheckBox _chkTplEscPos;
         private CheckBox _chkTplCut;
         private NumericUpDown _numTplFeedLines;
+        private NumericUpDown _numTplThreshold;
         private Label _lblTplPrevTitle;
         private Panel _pnlTplPaperHost;
         private Panel _pnlTplPaperFrame;
@@ -938,10 +939,13 @@ namespace HadoPrint
             _chkTplCut.CheckedChanged += delegate { _config.AutoCutAfterPrint = _chkTplCut.Checked; _store.SaveConfig(_config); };
             _chkTplEscPos = new CheckBox() { Text = "ESC/POS", AutoSize = true, Checked = true, Visible = false };
             Label lFeedTpl = new Label() { Text = "Đẩy:", AutoSize = true, Margin = new Padding(0, 8, 2, 0) };
-            _numTplFeedLines = new NumericUpDown() { Width = 42, Minimum = 0, Maximum = 8, Value = 0, Margin = new Padding(0, 5, 6, 0) };
+            _numTplFeedLines = new NumericUpDown() { Width = 42, Minimum = 0, Maximum = 8, Value = 0, Margin = new Padding(0, 5, 8, 0) };
             _numTplFeedLines.ValueChanged += delegate { _config.FeedLinesAfterPrint = (int)_numTplFeedLines.Value; _store.SaveConfig(_config); };
+            Label lThrTpl = new Label() { Text = "Đậm:", AutoSize = true, Margin = new Padding(0, 8, 2, 0) };
+            _numTplThreshold = new NumericUpDown() { Width = 50, Minimum = 100, Maximum = 220, Increment = 5, Value = 155, Margin = new Padding(0, 5, 6, 0) };
+            _numTplThreshold.ValueChanged += delegate { _config.DefaultThreshold = (int)_numTplThreshold.Value; _store.SaveConfig(_config); };
             _chkTextAutoCut = _chkTplCut;
-            bp.Controls.AddRange(new Control[] { lp, lw, _numTplW, lh, _numTplH, _chkTplRoll, lc, _numTplCopies, _chkTplCut, lFeedTpl, _numTplFeedLines });
+            bp.Controls.AddRange(new Control[] { lp, lw, _numTplW, lh, _numTplH, _chkTplRoll, lc, _numTplCopies, _chkTplCut, lFeedTpl, _numTplFeedLines, lThrTpl, _numTplThreshold });
 
             _btnPrintTemplate = MakeFlatButton("IN TEMPLATE", SuccessGreen, Color.White, 146, 36);
             _btnPrintTemplate.Dock = DockStyle.Right;
@@ -1669,6 +1673,8 @@ namespace HadoPrint
             if (_chkTplEscPos != null) _chkTplEscPos.Checked = _config.UseEscPosRaster;
             int feedVal = Math.Max(0, Math.Min(8, _config.FeedLinesAfterPrint));
             if (_numTplFeedLines != null) _numTplFeedLines.Value = feedVal;
+            int thrVal = Math.Max(100, Math.Min(220, _config.DefaultThreshold > 0 ? _config.DefaultThreshold : 155));
+            if (_numTplThreshold != null) _numTplThreshold.Value = thrVal;
 
             _config.EnableWatchFolder = false;
             if (_chkAutoUpdate != null) _chkAutoUpdate.Checked = _config.AutoCheckUpdate;
@@ -2863,6 +2869,7 @@ namespace HadoPrint
                 o.Copies = (int)_numTplCopies.Value;
                 o.AutoCut = _chkTplCut.Checked;
                 o.UseEscPosRaster = true;
+                o.Threshold = (_numTplThreshold != null) ? (int)_numTplThreshold.Value : 155;
                 o.FeedLinesAfterPrint = (_numTplFeedLines != null) ? (int)_numTplFeedLines.Value : _config.FeedLinesAfterPrint;
                 o.FitToPage = true;
                 o.ScaleMode = "fit";
@@ -3019,7 +3026,7 @@ namespace HadoPrint
                     {
                         sendBytes = fallbackPng;
                         ext = ".png";
-                        note = "Dùng ảnh preview dự phòng (" + renderErr + ").";
+                        note = "Cảnh báo: dùng ảnh dự phòng 96 DPI (" + renderErr + ").";
                     }
                     else
                     {
