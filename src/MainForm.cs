@@ -936,24 +936,12 @@ namespace HadoPrint
             _numTplCopies = new NumericUpDown() { Width = 46, Minimum = 1, Maximum = 99, Value = 1, Margin = new Padding(0, 5, 10, 0) };
             _chkTplCut = new CheckBox() { Text = "Cắt giấy", Font = _fontBold, AutoSize = true, Checked = true, Margin = new Padding(0, 6, 10, 0) };
             _chkTplCut.CheckedChanged += delegate { _config.AutoCutAfterPrint = _chkTplCut.Checked; _store.SaveConfig(_config); };
-            _chkTplEscPos = new CheckBox() { Text = "ESC/POS", AutoSize = true, Checked = true, Margin = new Padding(0, 6, 10, 0) };
-            _chkTplEscPos.CheckedChanged += delegate
-            {
-                _config.UseEscPosRaster = _chkTplEscPos.Checked;
-                _store.SaveConfig(_config);
-                if (_lblTplStatus != null)
-                {
-                    _lblTplStatus.Text = _chkTplEscPos.Checked
-                        ? "Chế độ ESC/POS: chữ đen đậm nét, tự cắt sát đúng độ dài nội dung."
-                        : "Chế độ Windows GDI: driver XP-80C tự cắt theo cài đặt máy in.";
-                    _lblTplStatus.ForeColor = _chkTplEscPos.Checked ? SuccessGreen : WarnAmber;
-                }
-            };
+            _chkTplEscPos = new CheckBox() { Text = "ESC/POS", AutoSize = true, Checked = true, Visible = false };
             Label lFeedTpl = new Label() { Text = "Đẩy:", AutoSize = true, Margin = new Padding(0, 8, 2, 0) };
             _numTplFeedLines = new NumericUpDown() { Width = 42, Minimum = 0, Maximum = 8, Value = 0, Margin = new Padding(0, 5, 6, 0) };
             _numTplFeedLines.ValueChanged += delegate { _config.FeedLinesAfterPrint = (int)_numTplFeedLines.Value; _store.SaveConfig(_config); };
             _chkTextAutoCut = _chkTplCut;
-            bp.Controls.AddRange(new Control[] { lp, lw, _numTplW, lh, _numTplH, _chkTplRoll, lc, _numTplCopies, _chkTplCut, _chkTplEscPos, lFeedTpl, _numTplFeedLines });
+            bp.Controls.AddRange(new Control[] { lp, lw, _numTplW, lh, _numTplH, _chkTplRoll, lc, _numTplCopies, _chkTplCut, lFeedTpl, _numTplFeedLines });
 
             _btnPrintTemplate = MakeFlatButton("IN TEMPLATE", SuccessGreen, Color.White, 146, 36);
             _btnPrintTemplate.Dock = DockStyle.Right;
@@ -2874,7 +2862,7 @@ namespace HadoPrint
                 o.PaperHeightMm = o.IsContinuousRoll ? 0 : (double)_numTplH.Value;
                 o.Copies = (int)_numTplCopies.Value;
                 o.AutoCut = _chkTplCut.Checked;
-                o.UseEscPosRaster = _chkTplEscPos.Checked;
+                o.UseEscPosRaster = true;
                 o.FeedLinesAfterPrint = (_numTplFeedLines != null) ? (int)_numTplFeedLines.Value : _config.FeedLinesAfterPrint;
                 o.FitToPage = true;
                 o.ScaleMode = "fit";
