@@ -15,13 +15,13 @@ namespace HadoPrint
         private readonly LanServer _server;
         private readonly LanClient _client;
 
-        // Palette
-        private static readonly Color BgCanvas = Color.FromArgb(244, 246, 250);
+        // Modern SaaS Palette
+        private static readonly Color BgCanvas = Color.FromArgb(241, 245, 249);
         private static readonly Color CardBg = Color.White;
-        private static readonly Color BorderCol = Color.FromArgb(222, 228, 238);
-        private static readonly Color HeaderBg = Color.FromArgb(23, 32, 51);
+        private static readonly Color BorderCol = Color.FromArgb(226, 232, 240);
+        private static readonly Color HeaderBg = Color.FromArgb(15, 23, 42);
         private static readonly Color PrimaryBlue = Color.FromArgb(37, 99, 235);
-        private static readonly Color SuccessGreen = Color.FromArgb(16, 150, 96);
+        private static readonly Color SuccessGreen = Color.FromArgb(5, 150, 105);
         private static readonly Color WarnAmber = Color.FromArgb(217, 119, 6);
         private static readonly Color DangerRed = Color.FromArgb(220, 38, 38);
         private static readonly Color TextDark = Color.FromArgb(15, 23, 42);
@@ -86,6 +86,7 @@ namespace HadoPrint
         private Label _lblThresholdVal;
         private CheckBox _chkAutoCut;
         private CheckBox _chkEscPosRaster;
+        private NumericUpDown _numFeedLines;
         private PictureBox _picPreview;
         private Label _lblPreviewInfo;
         private Label _lblDocDim;
@@ -105,13 +106,16 @@ namespace HadoPrint
         private TextBox _txtHtmlEditor;
         private DataGridView _dgvTemplateVars;
         private WebBrowser _wbTemplatePreview;
-        private ComboBox _cboTplPreset;
         private NumericUpDown _numTplW;
         private NumericUpDown _numTplH;
         private CheckBox _chkTplRoll;
         private NumericUpDown _numTplCopies;
         private CheckBox _chkTplEscPos;
         private CheckBox _chkTplCut;
+        private NumericUpDown _numTplFeedLines;
+        private Label _lblTplPrevTitle;
+        private Panel _pnlTplPaperHost;
+        private Panel _pnlTplPaperFrame;
         private Label _lblTplStatus;
         private Button _btnPrintTemplate;
         private List<HtmlTemplateItem> _templates = new List<HtmlTemplateItem>();
@@ -155,9 +159,6 @@ namespace HadoPrint
         private TextBox _txtPcNewPrinter;
         private ComboBox _cboPcDriver;
         private Label _lblLaptopDriverInfo;
-        private CheckBox _chkWatchFolder;
-        private TextBox _txtWatchFolder;
-        private System.Windows.Forms.Timer _watchTimer;
         private bool _watchBusy;
         private string _lastLaptopDriver = "";
         private string _lastLaptopPaperName = "";
@@ -239,7 +240,7 @@ namespace HadoPrint
 
             if (isFirstRun && _config.Mode == (int)AppMode.Client)
             {
-                _tabs.SelectedIndex = 4; // Open Kết nối LAN & Ctrl+P right away on PC
+                _tabs.SelectedIndex = 3; // Open Kết nối LAN & Ctrl+P right away on PC
             }
 
             _pollTimer = new System.Windows.Forms.Timer();
@@ -255,10 +256,8 @@ namespace HadoPrint
                 UpdateTextPreview();
             };
 
-            _watchTimer = new System.Windows.Forms.Timer();
-            _watchTimer.Interval = 1400;
-            _watchTimer.Tick += delegate { ScanWatchFolderAsync(); };
-            _watchTimer.Start();
+            // Watch folder auto-print removed to keep Hado Print simple and safe.
+            _config.EnableWatchFolder = false;
 
             // Check GitHub Releases shortly after startup, then every 6 hours
             _updateCheckTimer = new System.Windows.Forms.Timer();
@@ -275,19 +274,14 @@ namespace HadoPrint
                 ShowUpdateReadyBanner("Đã có bản cập nhật tải sẵn! Đóng & mở lại Hado Print (hoặc bấm nút bên phải) để dùng ngay.");
             }
 
-            if (!string.IsNullOrEmpty(_initialFile) && File.Exists(_initialFile))
-            {
-                LoadSelectedFile(_initialFile);
-            }
-
             RefreshAllAsync();
         }
 
         private void InitWindow()
         {
             Text = "Hado Print - Điều khiển máy in nhiệt qua LAN (Laptop ↔ PC)";
-            Size = new Size(1080, 740);
-            MinimumSize = new Size(920, 620);
+            Size = new Size(1240, 780);
+            MinimumSize = new Size(1040, 640);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = BgCanvas;
             Font = _fontMain;
@@ -434,7 +428,7 @@ namespace HadoPrint
             _lblModePill.Padding = new Padding(8, 3, 8, 3);
             _lblModePill.Location = new Point(140, 13);
             _lblModePill.Cursor = Cursors.Hand;
-            _lblModePill.Click += delegate { if (_tabs != null && _tabs.TabPages.Count >= 5) _tabs.SelectedIndex = 4; };
+            _lblModePill.Click += delegate { if (_tabs != null && _tabs.TabPages.Count >= 4) _tabs.SelectedIndex = 3; };
             header.Controls.Add(_lblModePill);
 
             // Right side controls anchored
@@ -510,11 +504,31 @@ namespace HadoPrint
             _tabs = new TabControl();
             _tabs.Dock = DockStyle.Fill;
             _tabs.Font = new Font("Segoe UI", 9.8f, FontStyle.Regular);
+            _tabs.DrawMode = TabDrawMode.OwnerDrawFixed;
+            _tabs.SizeMode = TabSizeMode.Fixed;
+            _tabs.ItemSize = new Size(205, 38);
             _tabs.Padding = new Point(14, 6);
-
-            TabPage tabFile = new TabPage("  In tệp (PDF / Ảnh)  ");
-            tabFile.BackColor = BgCanvas;
-            BuildPrintFileTab(tabFile);
+            _tabs.DrawItem += delegate(object sender, DrawItemEventArgs e)
+            {
+                if (e.Index < 0 || e.Index >= _tabs.TabPages.Count) return;
+                bool selected = (e.Index == _tabs.SelectedIndex);
+                Rectangle r = e.Bounds;
+                using (SolidBrush bg = new SolidBrush(selected ? Color.White : BgCanvas))
+                {
+                    e.Graphics.FillRectangle(bg, r);
+                }
+                if (selected)
+                {
+                    using (SolidBrush bar = new SolidBrush(PrimaryBlue))
+                    {
+                        e.Graphics.FillRectangle(bar, r.Left + 8, r.Bottom - 3, r.Width - 16, 3);
+                    }
+                }
+                string text = _tabs.TabPages[e.Index].Text.Trim();
+                Font f = selected ? _fontBold : _fontMain;
+                Color fg = selected ? PrimaryBlue : TextMuted;
+                TextRenderer.DrawText(e.Graphics, text, f, r, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            };
 
             TabPage tabText = new TabPage("  In nhanh Template (HTML)  ");
             tabText.BackColor = BgCanvas;
@@ -532,7 +546,6 @@ namespace HadoPrint
             tabSettings.BackColor = BgCanvas;
             BuildSettingsTab(tabSettings);
 
-            _tabs.TabPages.Add(tabFile);
             _tabs.TabPages.Add(tabText);
             _tabs.TabPages.Add(tabQueue);
             _tabs.TabPages.Add(tabHistory);
@@ -810,8 +823,8 @@ namespace HadoPrint
             _chkAutoRotate.CheckedChanged += delegate { UpdatePreviewDisplay(); };
             _chkAutoCenter = new CheckBox() { Text = "Căn giữa (Auto-Center)", Font = _fontMain, Checked = true, AutoSize = true, Location = new Point(12, 174) };
             _chkAutoCenter.CheckedChanged += delegate { UpdatePreviewDisplay(); };
-            Label lblMargin = new Label() { Text = "Lề (mm):", Font = _fontMain, AutoSize = true, Location = new Point(12, 202) };
-            _numMargin = new NumericUpDown() { Location = new Point(74, 199), Width = 54, Minimum = 0, Maximum = 25, Value = 1, Font = _fontMain };
+            Label lblMargin = new Label() { Text = "Lề (mm):", Font = _fontMain, AutoSize = true, Location = new Point(12, 196) };
+            _numMargin = new NumericUpDown() { Location = new Point(74, 193), Width = 54, Minimum = 0, Maximum = 25, Value = 1, Font = _fontMain };
             _numMargin.ValueChanged += delegate { UpdatePreviewDisplay(); };
             _chkFit = new CheckBox() { Checked = true, Visible = false };
             grpScale.Controls.AddRange(new Control[] { _radScaleNone, _radScaleFit, _radScaleReduce, _radScaleCustom, _numScalePct, _chkPaperByPdf, _chkAutoRotate, _chkAutoCenter, lblMargin, _numMargin, _chkFit });
@@ -822,15 +835,18 @@ namespace HadoPrint
             _chkMono.CheckedChanged += delegate { _chkDither.Enabled = _chkMono.Checked; _trkThreshold.Enabled = _chkMono.Checked; UpdatePreviewDisplay(); };
             _chkDither = new CheckBox() { Text = "Khử răng cưa (Dither ảnh)", Font = _fontMain, AutoSize = true, Location = new Point(12, 48), Enabled = false };
             _chkDither.CheckedChanged += delegate { UpdatePreviewDisplay(); };
-            Label lblThr = new Label() { Text = "Độ đậm mực:", Font = _fontMain, AutoSize = true, Location = new Point(12, 80) };
-            _lblThresholdVal = new Label() { Text = "150", Font = _fontBold, ForeColor = PrimaryBlue, AutoSize = true, Location = new Point(220, 80) };
-            _trkThreshold = new TrackBar() { Location = new Point(12, 100), Width = 240, Minimum = 40, Maximum = 220, Value = 150, TickFrequency = 20, Enabled = false };
+            Label lblThr = new Label() { Text = "Độ đậm mực:", Font = _fontMain, AutoSize = true, Location = new Point(12, 74) };
+            _lblThresholdVal = new Label() { Text = "150", Font = _fontBold, ForeColor = PrimaryBlue, AutoSize = true, Location = new Point(220, 74) };
+            _trkThreshold = new TrackBar() { Location = new Point(12, 92), Width = 240, Minimum = 40, Maximum = 220, Value = 150, TickFrequency = 20, Enabled = false };
             _trkThreshold.Scroll += delegate { _lblThresholdVal.Text = _trkThreshold.Value.ToString(); UpdatePreviewDisplay(); };
-            _chkEscPosRaster = new CheckBox() { Text = "ESC/POS Raster (sửa giấy trắng)", Font = _fontMain, AutoSize = true, Location = new Point(12, 152), Checked = false };
+            _chkEscPosRaster = new CheckBox() { Text = "ESC/POS Raster (chống lệch/giấy trắng)", Font = _fontMain, AutoSize = true, Location = new Point(12, 140), Checked = true };
             _chkEscPosRaster.CheckedChanged += delegate { _config.UseEscPosRaster = _chkEscPosRaster.Checked; _store.SaveConfig(_config); };
-            _chkAutoCut = new CheckBox() { Text = "Gửi thêm cắt rời (bỏ tích nếu cắt 2 lần)", Font = _fontMain, AutoSize = true, Location = new Point(12, 178), Checked = false };
+            _chkAutoCut = new CheckBox() { Text = "Gửi thêm cắt rời (bỏ tích nếu cắt 2 lần)", Font = _fontMain, AutoSize = true, Location = new Point(12, 164), Checked = false };
             _chkAutoCut.CheckedChanged += delegate { _config.AutoCutAfterPrint = _chkAutoCut.Checked; if (_chkTplCut != null) _chkTplCut.Checked = _chkAutoCut.Checked; _store.SaveConfig(_config); };
-            grpThermal.Controls.AddRange(new Control[] { _chkMono, _chkDither, lblThr, _lblThresholdVal, _trkThreshold, _chkEscPosRaster, _chkAutoCut });
+            Label lblFeed = new Label() { Text = "Đẩy giấy cuối (dòng):", Font = _fontMain, AutoSize = true, Location = new Point(12, 193) };
+            _numFeedLines = new NumericUpDown() { Location = new Point(150, 190), Width = 54, Minimum = 0, Maximum = 8, Value = 0, Font = _fontMain };
+            _numFeedLines.ValueChanged += delegate { _config.FeedLinesAfterPrint = (int)_numFeedLines.Value; if (_numTplFeedLines != null && _numTplFeedLines.Value != _numFeedLines.Value) _numTplFeedLines.Value = _numFeedLines.Value; _store.SaveConfig(_config); };
+            grpThermal.Controls.AddRange(new Control[] { _chkMono, _chkDither, lblThr, _lblThresholdVal, _trkThreshold, _chkEscPosRaster, _chkAutoCut, lblFeed, _numFeedLines });
 
             optGrid.Controls.Add(grpRange, 0, 0);
             optGrid.Controls.Add(grpPaper, 1, 0);
@@ -874,65 +890,162 @@ namespace HadoPrint
             btnDelTpl.Click += OnDeleteTemplateClick;
 
             Button btnOpenTplDir = MakeFlatButton("Mở thư mục mẫu", Color.FromArgb(226, 232, 240), TextDark, 120, 28);
-            btnOpenTplDir.AutoSize = true; btnOpenTplDir.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnOpenTplDir.Padding = new Padding(10, 3, 10, 3); btnOpenTplDir.Margin = new Padding(0, 0, 10, 0);
+            btnOpenTplDir.AutoSize = true; btnOpenTplDir.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnOpenTplDir.Padding = new Padding(10, 3, 10, 3); btnOpenTplDir.Margin = new Padding(0, 0, 6, 0);
             btnOpenTplDir.Click += delegate
             {
                 try { System.Diagnostics.Process.Start("explorer.exe", HtmlTemplateEngine.GetTemplatesDir(_store)); } catch { }
             };
 
-            tb.Controls.AddRange(new Control[] { lblPick, _cboTemplate, btnNewTpl, btnSaveTpl, btnDelTpl, btnOpenTplDir });
+            Button btnResetTpls = MakeFlatButton("Nạp 5 mẫu chuẩn mới", Color.FromArgb(124, 58, 237), Color.White, 148, 28);
+            btnResetTpls.AutoSize = true; btnResetTpls.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnResetTpls.Padding = new Padding(10, 3, 10, 3); btnResetTpls.Margin = new Padding(0, 0, 6, 0);
+            btnResetTpls.Click += delegate
+            {
+                if (MessageBox.Show("Tạo / cập nhật bộ 5 mẫu in nhiệt chuẩn (Vận đơn, Hóa đơn, Phiếu bếp, Tem giá, Phiếu giao nhận)?\r\n(Các mẫu tự tạo riêng của bạn sẽ được giữ nguyên.)", "Nạp mẫu chuẩn", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                int count = HtmlTemplateEngine.WriteDefaultTemplates(_store, true);
+                LoadTemplatesIntoUi();
+                for (int i = 0; i < _templates.Count; i++)
+                {
+                    if (_templates[i].FileName == "van-don-72x105.html") { _cboTemplate.SelectedIndex = i; break; }
+                }
+                if (_lblTplStatus != null) { _lblTplStatus.Text = "Đã nạp " + count + " mẫu in nhiệt chuẩn (72mm)."; _lblTplStatus.ForeColor = SuccessGreen; }
+            };
+
+            tb.Controls.AddRange(new Control[] { lblPick, _cboTemplate, btnNewTpl, btnSaveTpl, btnDelTpl, btnOpenTplDir, btnResetTpls });
             bar.Controls.Add(tb);
 
-            // Bottom print controls bar
+            // Bottom print controls bar (streamlined single 'custom' paper size)
             Panel bottom = CreateCard();
             bottom.Dock = DockStyle.Bottom;
-            bottom.Height = 52;
-            bottom.Padding = new Padding(12, 8, 12, 8);
+            bottom.Height = 54;
+            bottom.Padding = new Padding(12, 9, 12, 9);
 
             FlowLayoutPanel bp = new FlowLayoutPanel() { Dock = DockStyle.Fill, WrapContents = false, BackColor = Color.Transparent };
-            Label lp = new Label() { Text = "Khổ:", Font = _fontBold, AutoSize = true, Margin = new Padding(0, 8, 4, 0) };
-            _cboTplPreset = new ComboBox() { Width = 175, DropDownStyle = ComboBoxStyle.DropDownList, Font = _fontMain, Margin = new Padding(0, 4, 8, 0) };
-            foreach (PaperPreset p in _presets) _cboTplPreset.Items.Add(p);
-            if (_cboTplPreset.Items.Count > 2) _cboTplPreset.SelectedIndex = 2; // 74x105 A7 default
-            _cboTplPreset.SelectedIndexChanged += OnTplPresetChanged;
+            Label lp = new Label() { Text = "Khổ:", Font = _fontBold, ForeColor = PrimaryBlue, AutoSize = true, Margin = new Padding(0, 8, 6, 0) };
             Label lw = new Label() { Text = "R:", AutoSize = true, Margin = new Padding(0, 8, 2, 0) };
-            _numTplW = new NumericUpDown() { Width = 54, Minimum = 20, Maximum = 350, Value = 74, Margin = new Padding(0, 5, 6, 0) };
-            _numTplW.ValueChanged += delegate { ScheduleTextPreview(); };
+            _numTplW = new NumericUpDown() { Width = 58, DecimalPlaces = 1, Minimum = 10, Maximum = 80, Value = 72, Margin = new Padding(0, 5, 8, 0) };
+            _numTplW.ValueChanged += delegate { _config.CustomWidthMm = (double)_numTplW.Value; ScheduleTextPreview(); };
             Label lh = new Label() { Text = "D:", AutoSize = true, Margin = new Padding(0, 8, 2, 0) };
-            _numTplH = new NumericUpDown() { Width = 54, Minimum = 0, Maximum = 600, Value = 105, Margin = new Padding(0, 5, 6, 0) };
-            _numTplH.ValueChanged += delegate { ScheduleTextPreview(); };
-            _chkTplRoll = new CheckBox() { Text = "Cuộn", AutoSize = true, Margin = new Padding(0, 6, 8, 0) };
-            _chkTplRoll.CheckedChanged += delegate { _numTplH.Enabled = !_chkTplRoll.Checked; ScheduleTextPreview(); };
+            _numTplH = new NumericUpDown() { Width = 58, DecimalPlaces = 1, Minimum = 0, Maximum = 1000, Value = 105, Enabled = false, Margin = new Padding(0, 5, 8, 0) };
+            _numTplH.ValueChanged += delegate { if (!_chkTplRoll.Checked) _config.CustomHeightMm = (double)_numTplH.Value; ScheduleTextPreview(); };
+            _chkTplRoll = new CheckBox() { Text = "Tự theo độ dài", Font = _fontBold, ForeColor = SuccessGreen, AutoSize = true, Checked = true, Margin = new Padding(0, 6, 10, 0) };
+            _chkTplRoll.CheckedChanged += delegate
+            {
+                _numTplH.Enabled = !_chkTplRoll.Checked;
+                _config.CustomHeightMm = _chkTplRoll.Checked ? 0 : (double)_numTplH.Value;
+                _store.SaveConfig(_config);
+                ScheduleTextPreview();
+            };
             Label lc = new Label() { Text = "Bản:", AutoSize = true, Margin = new Padding(0, 8, 2, 0) };
-            _numTplCopies = new NumericUpDown() { Width = 46, Minimum = 1, Maximum = 99, Value = 1, Margin = new Padding(0, 5, 8, 0) };
-            _chkTplEscPos = new CheckBox() { Text = "ESC/POS", AutoSize = true, Margin = new Padding(0, 6, 6, 0) };
-            _chkTplCut = new CheckBox() { Text = "Cắt rời", AutoSize = true, Margin = new Padding(0, 6, 8, 0) };
+            _numTplCopies = new NumericUpDown() { Width = 46, Minimum = 1, Maximum = 99, Value = 1, Margin = new Padding(0, 5, 10, 0) };
+            _chkTplCut = new CheckBox() { Text = "Cắt giấy", Font = _fontBold, AutoSize = true, Checked = true, Margin = new Padding(0, 6, 10, 0) };
+            _chkTplCut.CheckedChanged += delegate { _config.AutoCutAfterPrint = _chkTplCut.Checked; _store.SaveConfig(_config); };
+            _chkTplEscPos = new CheckBox() { Text = "ESC/POS", AutoSize = true, Checked = true, Margin = new Padding(0, 6, 10, 0) };
+            _chkTplEscPos.CheckedChanged += delegate
+            {
+                _config.UseEscPosRaster = _chkTplEscPos.Checked;
+                _store.SaveConfig(_config);
+                if (_lblTplStatus != null)
+                {
+                    _lblTplStatus.Text = _chkTplEscPos.Checked
+                        ? "Chế độ ESC/POS: chữ đen đậm nét, tự cắt sát đúng độ dài nội dung."
+                        : "Chế độ Windows GDI: driver XP-80C tự cắt theo cài đặt máy in.";
+                    _lblTplStatus.ForeColor = _chkTplEscPos.Checked ? SuccessGreen : WarnAmber;
+                }
+            };
+            Label lFeedTpl = new Label() { Text = "Đẩy:", AutoSize = true, Margin = new Padding(0, 8, 2, 0) };
+            _numTplFeedLines = new NumericUpDown() { Width = 42, Minimum = 0, Maximum = 8, Value = 0, Margin = new Padding(0, 5, 6, 0) };
+            _numTplFeedLines.ValueChanged += delegate { _config.FeedLinesAfterPrint = (int)_numTplFeedLines.Value; _store.SaveConfig(_config); };
             _chkTextAutoCut = _chkTplCut;
-            bp.Controls.AddRange(new Control[] { lp, _cboTplPreset, lw, _numTplW, lh, _numTplH, _chkTplRoll, lc, _numTplCopies, _chkTplEscPos, _chkTplCut });
+            bp.Controls.AddRange(new Control[] { lp, lw, _numTplW, lh, _numTplH, _chkTplRoll, lc, _numTplCopies, _chkTplCut, _chkTplEscPos, lFeedTpl, _numTplFeedLines });
 
-            _btnPrintTemplate = MakeFlatButton("IN TEMPLATE", SuccessGreen, Color.White, 150, 34);
+            _btnPrintTemplate = MakeFlatButton("IN TEMPLATE", SuccessGreen, Color.White, 146, 36);
             _btnPrintTemplate.Dock = DockStyle.Right;
             _btnPrintTemplate.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
             _btnPrintTemplate.Click += OnPrintTemplateClick;
             bottom.Controls.Add(bp);
             bottom.Controls.Add(_btnPrintTemplate);
 
-            // Center 2-col area: Left = HTML Editor + Variables, Right = Live WebBrowser Preview
+            // Center 3-column workspace: [1. Nhập liệu] | [2. Thiết kế HTML] | [3. Preview]
             TableLayoutPanel mainGrid = new TableLayoutPanel()
             {
                 Dock = DockStyle.Fill,
-                ColumnCount = 2,
+                ColumnCount = 3,
                 RowCount = 1,
                 Padding = new Padding(0, 8, 0, 8)
             };
-            mainGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58f));
-            mainGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42f));
+            mainGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32f));
+            mainGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36f));
+            mainGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32f));
 
-            TableLayoutPanel leftSplit = new TableLayoutPanel() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 0, 8, 0) };
-            leftSplit.RowStyles.Add(new RowStyle(SizeType.Percent, 64f));
-            leftSplit.RowStyles.Add(new RowStyle(SizeType.Percent, 36f));
+            // COL 1: Inputs card
+            Panel cardInputs = CreateCard();
+            cardInputs.Dock = DockStyle.Fill;
+            cardInputs.Margin = new Padding(0, 0, 8, 0);
+            cardInputs.Padding = new Padding(1);
 
-            GroupBox grpEditor = new GroupBox() { Text = "Mã thiết kế Template (HTML / CSS — dùng {{ten_bien}} để tạo ô nhập nhanh)", Dock = DockStyle.Fill, Font = _fontBold, BackColor = CardBg, Padding = new Padding(8) };
+            Panel hdrInputs = new Panel() { Dock = DockStyle.Top, Height = 36, BackColor = Color.FromArgb(248, 250, 252), Padding = new Padding(12, 0, 12, 0) };
+            hdrInputs.Paint += delegate(object s, PaintEventArgs ev) { using (Pen p = new Pen(BorderCol)) ev.Graphics.DrawLine(p, 0, hdrInputs.Height - 1, hdrInputs.Width, hdrInputs.Height - 1); };
+            Label lInTitle = new Label() { Text = "1. Nhập liệu", Font = _fontBold, ForeColor = TextDark, Dock = DockStyle.Left, AutoSize = false, Width = 110, TextAlign = ContentAlignment.MiddleLeft };
+            Label lInHint = new Label() { Text = "Gõ để cập nhật ngay", UseMnemonic = false, Font = _fontSmall, ForeColor = TextMuted, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight };
+            hdrInputs.Controls.Add(lInHint);
+            hdrInputs.Controls.Add(lInTitle);
+
+            _dgvTemplateVars = new DataGridView()
+            {
+                Dock = DockStyle.Fill,
+                BackgroundColor = Color.White,
+                BorderStyle = BorderStyle.None,
+                CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+                GridColor = Color.FromArgb(241, 245, 249),
+                RowHeadersVisible = false,
+                AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false,
+                ColumnHeadersHeight = 30,
+                ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single,
+                EnableHeadersVisualStyles = false,
+                Font = new Font("Segoe UI", 9.3f, FontStyle.Regular)
+            };
+            _dgvTemplateVars.RowTemplate.Height = 30;
+            _dgvTemplateVars.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
+            _dgvTemplateVars.DefaultCellStyle.Padding = new Padding(6, 2, 6, 2);
+            _dgvTemplateVars.ColumnHeadersDefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
+            _dgvTemplateVars.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
+            _dgvTemplateVars.ColumnHeadersDefaultCellStyle.ForeColor = TextMuted;
+            _dgvTemplateVars.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 8.6f, FontStyle.Bold);
+            _dgvTemplateVars.DefaultCellStyle.SelectionBackColor = Color.FromArgb(219, 234, 254);
+            _dgvTemplateVars.DefaultCellStyle.SelectionForeColor = TextDark;
+            DataGridViewTextBoxColumn colKey = new DataGridViewTextBoxColumn() { HeaderText = "Trường", ReadOnly = true, Width = 142 };
+            colKey.DefaultCellStyle.ForeColor = TextMuted;
+            colKey.DefaultCellStyle.Font = new Font("Segoe UI", 8.8f, FontStyle.Bold);
+            DataGridViewTextBoxColumn colVal = new DataGridViewTextBoxColumn() { HeaderText = "Giá trị" };
+            colVal.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+            _dgvTemplateVars.Columns.AddRange(new DataGridViewColumn[] { colKey, colVal });
+            _dgvTemplateVars.CellValueChanged += delegate(object s, DataGridViewCellEventArgs ev)
+            {
+                if (_updatingTemplateUi || ev.RowIndex < 0 || ev.ColumnIndex != 1) return;
+                DataGridViewCell keyCell = _dgvTemplateVars.Rows[ev.RowIndex].Cells[0];
+                string k = (keyCell.Tag as string) ?? Convert.ToString(keyCell.Value);
+                string v = Convert.ToString(_dgvTemplateVars.Rows[ev.RowIndex].Cells[1].Value);
+                if (!string.IsNullOrEmpty(k)) _templateVarValues[k] = v ?? "";
+                ScheduleTextPreview();
+            };
+            cardInputs.Controls.Add(_dgvTemplateVars);
+            cardInputs.Controls.Add(hdrInputs);
+
+            // COL 2: HTML/CSS Designer card
+            Panel cardDesign = CreateCard();
+            cardDesign.Dock = DockStyle.Fill;
+            cardDesign.Margin = new Padding(0, 0, 8, 0);
+            cardDesign.Padding = new Padding(1);
+
+            Panel hdrDesign = new Panel() { Dock = DockStyle.Top, Height = 36, BackColor = Color.FromArgb(248, 250, 252), Padding = new Padding(12, 0, 12, 0) };
+            hdrDesign.Paint += delegate(object s, PaintEventArgs ev) { using (Pen p = new Pen(BorderCol)) ev.Graphics.DrawLine(p, 0, hdrDesign.Height - 1, hdrDesign.Width, hdrDesign.Height - 1); };
+            Label lDesTitle = new Label() { Text = "2. Thiết kế (HTML)", Font = _fontBold, ForeColor = TextDark, Dock = DockStyle.Left, AutoSize = false, Width = 150, TextAlign = ContentAlignment.MiddleLeft };
+            Label lDesHint = new Label() { Text = "Dùng {{ten_bien}}", UseMnemonic = false, Font = _fontSmall, ForeColor = PrimaryBlue, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight };
+            hdrDesign.Controls.Add(lDesHint);
+            hdrDesign.Controls.Add(lDesTitle);
+
+            Panel editorPad = new Panel() { Dock = DockStyle.Fill, BackColor = Color.FromArgb(15, 23, 42), Padding = new Padding(10, 8, 4, 8) };
             _txtHtmlEditor = new TextBox()
             {
                 Dock = DockStyle.Fill,
@@ -941,59 +1054,71 @@ namespace HadoPrint
                 WordWrap = false,
                 AcceptsTab = true,
                 AcceptsReturn = true,
-                Font = new Font("Consolas", 9.5f),
-                BackColor = Color.FromArgb(24, 32, 48),
+                Font = new Font("Consolas", 9.4f),
+                BackColor = Color.FromArgb(15, 23, 42),
                 ForeColor = Color.FromArgb(226, 232, 240),
-                BorderStyle = BorderStyle.FixedSingle
+                BorderStyle = BorderStyle.None
             };
             _txtHtmlEditor.TextChanged += delegate { if (!_updatingTemplateUi) ScheduleTextPreview(); };
-            grpEditor.Controls.Add(_txtHtmlEditor);
+            editorPad.Controls.Add(_txtHtmlEditor);
+            cardDesign.Controls.Add(editorPad);
+            cardDesign.Controls.Add(hdrDesign);
 
-            GroupBox grpVars = new GroupBox() { Text = "Dữ liệu biến động ({{ten_bien}})", Dock = DockStyle.Fill, Font = _fontBold, BackColor = CardBg, Padding = new Padding(8) };
-            _dgvTemplateVars = new DataGridView()
+            // COL 3: Live Paper Preview card
+            Panel cardPreview = CreateCard();
+            cardPreview.Dock = DockStyle.Fill;
+            cardPreview.Margin = new Padding(0);
+            cardPreview.Padding = new Padding(1);
+
+            Panel hdrPrev = new Panel() { Dock = DockStyle.Top, Height = 36, BackColor = Color.FromArgb(248, 250, 252), Padding = new Padding(12, 0, 12, 0) };
+            hdrPrev.Paint += delegate(object s, PaintEventArgs ev) { using (Pen p = new Pen(BorderCol)) ev.Graphics.DrawLine(p, 0, hdrPrev.Height - 1, hdrPrev.Width, hdrPrev.Height - 1); };
+            _lblTplPrevTitle = new Label() { Text = "3. Preview — 72 mm × Tự cắt", UseMnemonic = false, Font = _fontBold, ForeColor = TextDark, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+            hdrPrev.Controls.Add(_lblTplPrevTitle);
+
+            _lblTplStatus = new Label() { Text = "Sẵn sàng.", UseMnemonic = false, Font = _fontSmall, ForeColor = TextMuted, Dock = DockStyle.Bottom, Height = 24, BackColor = Color.FromArgb(248, 250, 252), Padding = new Padding(10, 4, 10, 0) };
+
+            _pnlTplPaperHost = new Panel()
             {
                 Dock = DockStyle.Fill,
-                BackgroundColor = Color.White,
-                RowHeadersVisible = false,
-                AllowUserToAddRows = false,
-                AllowUserToDeleteRows = false,
-                ColumnHeadersHeight = 26,
-                EnableHeadersVisualStyles = false
+                BackColor = Color.FromArgb(226, 232, 240),
+                AutoScroll = true,
+                Padding = new Padding(14)
             };
-            _dgvTemplateVars.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(241, 245, 249);
-            _dgvTemplateVars.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
-            _dgvTemplateVars.DefaultCellStyle.Font = _fontMain;
-            DataGridViewTextBoxColumn colKey = new DataGridViewTextBoxColumn() { HeaderText = "Tên biến", ReadOnly = true, Width = 140 };
-            DataGridViewTextBoxColumn colVal = new DataGridViewTextBoxColumn() { HeaderText = "Giá trị (gõ để thay đổi ngay)" };
-            colVal.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-            _dgvTemplateVars.Columns.AddRange(new DataGridViewColumn[] { colKey, colVal });
-            _dgvTemplateVars.CellValueChanged += delegate(object s, DataGridViewCellEventArgs ev)
+            _pnlTplPaperFrame = new Panel()
             {
-                if (_updatingTemplateUi || ev.RowIndex < 0 || ev.ColumnIndex != 1) return;
-                string k = Convert.ToString(_dgvTemplateVars.Rows[ev.RowIndex].Cells[0].Value);
-                string v = Convert.ToString(_dgvTemplateVars.Rows[ev.RowIndex].Cells[1].Value);
-                if (!string.IsNullOrEmpty(k)) _templateVarValues[k] = v ?? "";
-                ScheduleTextPreview();
+                BackColor = Color.FromArgb(148, 163, 184),
+                Padding = new Padding(1),
+                Size = new Size(274, 398)
             };
-            grpVars.Controls.Add(_dgvTemplateVars);
-
-            leftSplit.Controls.Add(grpEditor, 0, 0);
-            leftSplit.Controls.Add(grpVars, 0, 1);
-
-            GroupBox grpTplPrev = new GroupBox() { Text = "Xem trước HTML trực tiếp", Dock = DockStyle.Fill, Font = _fontBold, BackColor = CardBg, Padding = new Padding(8), Margin = new Padding(0) };
-            _lblTplStatus = new Label() { Text = "Sẵn sàng.", UseMnemonic = false, Font = _fontSmall, ForeColor = TextMuted, Dock = DockStyle.Bottom, Height = 20 };
             _wbTemplatePreview = new WebBrowser()
             {
                 Dock = DockStyle.Fill,
                 ScriptErrorsSuppressed = true,
                 AllowWebBrowserDrop = false,
-                IsWebBrowserContextMenuEnabled = false
+                IsWebBrowserContextMenuEnabled = false,
+                ScrollBarsEnabled = false
             };
-            grpTplPrev.Controls.Add(_wbTemplatePreview);
-            grpTplPrev.Controls.Add(_lblTplStatus);
+            _wbTemplatePreview.DocumentCompleted += delegate { LayoutTemplatePaperPreview(); };
+            _pnlTplPaperFrame.Controls.Add(_wbTemplatePreview);
+            _pnlTplPaperHost.Controls.Add(_pnlTplPaperFrame);
+            _pnlTplPaperHost.Resize += delegate { LayoutTemplatePaperPreview(); };
+            _pnlTplPaperHost.Paint += delegate(object s, PaintEventArgs ev)
+            {
+                if (_pnlTplPaperFrame == null) return;
+                Rectangle r = _pnlTplPaperFrame.Bounds;
+                using (SolidBrush sh = new SolidBrush(Color.FromArgb(38, 15, 23, 42)))
+                {
+                    ev.Graphics.FillRectangle(sh, r.Left + 4, r.Top + 4, r.Width, r.Height);
+                }
+            };
 
-            mainGrid.Controls.Add(leftSplit, 0, 0);
-            mainGrid.Controls.Add(grpTplPrev, 1, 0);
+            cardPreview.Controls.Add(_pnlTplPaperHost);
+            cardPreview.Controls.Add(_lblTplStatus);
+            cardPreview.Controls.Add(hdrPrev);
+
+            mainGrid.Controls.Add(cardInputs, 0, 0);
+            mainGrid.Controls.Add(cardDesign, 1, 0);
+            mainGrid.Controls.Add(cardPreview, 2, 0);
 
             root.Controls.Add(mainGrid);
             root.Controls.Add(bottom);
@@ -1232,33 +1357,31 @@ namespace HadoPrint
             modeCard.Controls.AddRange(new Control[] { lm, _radServerMode, _radClientMode });
             scroll.Controls.Add(modeCard);
 
-            // Custom Paper Profile & Sync Card (flexible save to Server / Laptop Printer / Client / PC Printer)
+            // Single Custom Paper Profile & Sync Card (focused on XP-80C 'custom')
             Panel profileCard = CreateCard();
             profileCard.Location = new Point(12, 178);
-            profileCard.Size = new Size(990, 148);
+            profileCard.Size = new Size(990, 168);
             profileCard.Padding = new Padding(14);
 
             int py = 10;
-            AddSectionLabel(profileCard, "Thiết lập & Đồng bộ khổ in tùy chỉnh (vd: 74 x 105 mm (A7))", 14, py);
-            py += 24;
+            AddSectionLabel(profileCard, "Thiết lập & Đồng bộ khổ in custom (XP-80C / Chrome Ctrl+P)", 14, py);
+            py += 26;
 
-            Label lpf = new Label() { Text = "Khổ đã lưu:", AutoSize = true, Location = new Point(14, py + 4) };
-            _cboPaperProfile = new ComboBox() { Location = new Point(92, py), Width = 228, DropDownStyle = ComboBoxStyle.DropDownList };
-            _cboPaperProfile.SelectedIndexChanged += OnPaperProfileSelectionChanged;
+            Label lpn = new Label() { Text = "Tên khổ:", AutoSize = true, Location = new Point(14, py + 4) };
+            _txtProfileName = new TextBox() { Location = new Point(76, py), Width = 140, Text = "custom" };
 
-            Label lpn = new Label() { Text = "Tên khổ:", AutoSize = true, Location = new Point(332, py + 4) };
-            _txtProfileName = new TextBox() { Location = new Point(392, py), Width = 178, Text = "74 x 105 mm (A7)" };
+            Label lpw = new Label() { Text = "Rộng (mm):", AutoSize = true, Location = new Point(234, py + 4) };
+            _numProfileW = new NumericUpDown() { Location = new Point(314, py), Width = 72, DecimalPlaces = 1, Minimum = 10, Maximum = 80, Value = 72 };
 
-            Label lpw = new Label() { Text = "Rộng:", AutoSize = true, Location = new Point(582, py + 4) };
-            _numProfileW = new NumericUpDown() { Location = new Point(624, py), Width = 62, Minimum = 20, Maximum = 350, Value = 74 };
+            Label lph = new Label() { Text = "Dài (mm):", AutoSize = true, Location = new Point(404, py + 4) };
+            _numProfileH = new NumericUpDown() { Location = new Point(474, py), Width = 72, DecimalPlaces = 1, Minimum = 10, Maximum = 1000, Value = 105 };
 
-            Label lph = new Label() { Text = "Dài:", AutoSize = true, Location = new Point(696, py + 4) };
-            _numProfileH = new NumericUpDown() { Location = new Point(726, py), Width = 62, Minimum = 0, Maximum = 600, Value = 105 };
+            Label lNoteW = new Label() { Text = "(XP-80C hỗ trợ Rộng tối đa 72.1 mm — khuyến nghị 72 × 105 mm)", UseMnemonic = false, Font = _fontSmall, ForeColor = TextMuted, AutoSize = true, Location = new Point(560, py + 5) };
 
-            _chkProfileRoll = new CheckBox() { Text = "Giấy cuộn", AutoSize = true, Location = new Point(800, py + 3) };
-            _chkProfileRoll.CheckedChanged += delegate { _numProfileH.Enabled = !_chkProfileRoll.Checked; };
+            _cboPaperProfile = new ComboBox() { Visible = false, DropDownStyle = ComboBoxStyle.DropDownList };
+            _chkProfileRoll = new CheckBox() { Visible = false, Checked = false };
 
-            profileCard.Controls.AddRange(new Control[] { lpf, _cboPaperProfile, lpn, _txtProfileName, lpw, _numProfileW, lph, _numProfileH, _chkProfileRoll });
+            profileCard.Controls.AddRange(new Control[] { lpn, _txtProfileName, lpw, _numProfileW, lph, _numProfileH, lNoteW, _cboPaperProfile, _chkProfileRoll });
             py += 34;
 
             FlowLayoutPanel saveTargets = new FlowLayoutPanel()
@@ -1284,7 +1407,7 @@ namespace HadoPrint
                 WrapContents = false,
                 BackColor = Color.Transparent
             };
-            Button btnSaveProf = MakeFlatButton("Lưu & Đồng bộ khổ in", SuccessGreen, Color.White, 175, 32);
+            Button btnSaveProf = MakeFlatButton("Lưu & Đồng bộ khổ custom", SuccessGreen, Color.White, 195, 32);
             btnSaveProf.AutoSize = true; btnSaveProf.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnSaveProf.Padding = new Padding(12, 4, 12, 4); btnSaveProf.Margin = new Padding(0, 0, 8, 0);
             btnSaveProf.Click += OnSaveAndSyncPaperProfileClick;
 
@@ -1292,26 +1415,38 @@ namespace HadoPrint
             btnPullProf.AutoSize = true; btnPullProf.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnPullProf.Padding = new Padding(12, 4, 12, 4); btnPullProf.Margin = new Padding(0, 0, 8, 0);
             btnPullProf.Click += OnPullProfilesFromServerClick;
 
-            Button btnDelProf = MakeFlatButton("Xóa khổ", DangerRed, Color.White, 86, 32);
-            btnDelProf.AutoSize = true; btnDelProf.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnDelProf.Padding = new Padding(10, 4, 10, 4); btnDelProf.Margin = new Padding(0, 0, 12, 0);
-            btnDelProf.Click += OnDeletePaperProfileClick;
+            Button btnOpenFormTool = MakeFlatButton("Công cụ tạo / xóa khổ (CMD)", Color.FromArgb(124, 58, 237), Color.White, 195, 32);
+            btnOpenFormTool.AutoSize = true; btnOpenFormTool.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnOpenFormTool.Padding = new Padding(12, 4, 12, 4); btnOpenFormTool.Margin = new Padding(0, 0, 12, 0);
+            btnOpenFormTool.Click += delegate
+            {
+                string prn = (_config.Mode == (int)AppMode.Server)
+                    ? (_cboPrinter.SelectedItem != null ? _cboPrinter.SelectedItem.ToString() : _config.SelectedPrinter)
+                    : (_txtPcNewPrinter != null ? _txtPcNewPrinter.Text.Trim() : "MayInNhiet_LAN");
+                using (PaperFormToolDialog dlg = new PaperFormToolDialog(prn, _txtProfileName.Text.Trim(), (double)_numProfileW.Value, (double)_numProfileH.Value))
+                {
+                    dlg.ShowDialog(this);
+                }
+            };
+
+            profBtns.Controls.AddRange(new Control[] { btnSaveProf, btnPullProf, btnOpenFormTool });
+            profileCard.Controls.Add(profBtns);
 
             _lblProfileStatus = new Label()
             {
-                Text = "Chọn nơi lưu bên trên rồi bấm 'Lưu & Đồng bộ khổ in'.",
+                Text = "Chọn nơi lưu bên trên rồi bấm 'Lưu & Đồng bộ khổ custom'.",
                 UseMnemonic = false,
                 Font = _fontSmall,
                 ForeColor = TextMuted,
-                AutoSize = true,
-                Margin = new Padding(0, 8, 0, 0)
+                Location = new Point(14, py + 40),
+                Size = new Size(950, 20),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
             };
-            profBtns.Controls.AddRange(new Control[] { btnSaveProf, btnPullProf, btnDelProf, _lblProfileStatus });
-            profileCard.Controls.Add(profBtns);
+            profileCard.Controls.Add(_lblProfileStatus);
             scroll.Controls.Add(profileCard);
 
             // Server config box
             _pnlServerBox = CreateCard();
-            _pnlServerBox.Location = new Point(12, 338);
+            _pnlServerBox.Location = new Point(12, 358);
             _pnlServerBox.Size = new Size(990, 440);
             _pnlServerBox.Padding = new Padding(14);
 
@@ -1376,10 +1511,10 @@ namespace HadoPrint
             _pnlServerBox.Controls.Add(_txtServerLog);
             scroll.Controls.Add(_pnlServerBox);
 
-            // Client config box
+            // Client config box (streamlined: LAN + TCP 9100 Ctrl+P only)
             _pnlClientBox = CreateCard();
-            _pnlClientBox.Location = new Point(12, 338);
-            _pnlClientBox.Size = new Size(990, 565);
+            _pnlClientBox.Location = new Point(12, 358);
+            _pnlClientBox.Size = new Size(990, 415);
             _pnlClientBox.Padding = new Padding(14);
 
             scroll.Resize += delegate
@@ -1481,41 +1616,17 @@ namespace HadoPrint
             _pnlClientBox.Controls.Add(paperActions);
             cy += 40;
 
+            // Clean tip right below action buttons (no Watch Folder / SMB clutter)
             Label lTip = new Label();
             lTip.UseMnemonic = false;
-            lTip.Location = new Point(14, cy);
-            lTip.Size = new Size(920, 34);
+            lTip.Location = new Point(14, cy + 4);
+            lTip.Size = new Size(940, 22);
             lTip.Font = _fontSmall;
             lTip.ForeColor = TextMuted;
-            lTip.Text = "Mẹo: Nếu Foxit/Chrome vẫn hiện khổ dài 2.8 x 11.7 inch (297mm), hãy bấm 'Đồng bộ khổ giấy từ Laptop' (hoặc thẻ 'Thiết lập & Đồng bộ khổ in tùy chỉnh' phía trên) để đặt lại đúng 74 x 105 mm (A7).";
+            lTip.Text = "Mẹo: Khi in Ctrl+P trên Chrome, chọn khổ 'custom' (lề: Không có). Dùng nút 'Công cụ tạo / xóa khổ (CMD)' phía trên nếu cần đổi kích thước 'custom'.";
             _pnlClientBox.Controls.Add(lTip);
-            cy += 40;
 
-            // Optional Secondary 1: Watch folder PDF (only for PCs without vendor driver)
-            Label lcWatch = new Label() { Text = "Tùy chọn phụ 1 — Thư mục tự động in (chỉ dùng khi PC chưa cài được driver hãng):", UseMnemonic = false, Font = _fontBold, ForeColor = TextMuted, Location = new Point(14, cy), AutoSize = true };
-            cy += 22;
-            _chkWatchFolder = new CheckBox() { Text = "Bật tự động in:", AutoSize = true, Location = new Point(14, cy + 4) };
-            _chkWatchFolder.CheckedChanged += OnWatchFolderSettingChanged;
-            _txtWatchFolder = new TextBox() { Location = new Point(144, cy + 2), Width = 492, ReadOnly = false };
-            Button btnPickWatch = MakeFlatButton("Chọn thư mục...", Color.FromArgb(226, 232, 240), TextDark, 126, 30);
-            btnPickWatch.Location = new Point(648, cy - 1);
-            btnPickWatch.Click += OnPickWatchFolder;
-            Button btnOpenWatch = MakeFlatButton("Mở thư mục", PrimaryBlue, Color.White, 114, 30);
-            btnOpenWatch.Location = new Point(784, cy - 1);
-            btnOpenWatch.Click += OnOpenWatchFolder;
-            _pnlClientBox.Controls.AddRange(new Control[] { lcWatch, _chkWatchFolder, _txtWatchFolder, btnPickWatch, btnOpenWatch });
-            cy += 40;
-
-            // Optional Secondary 2: Windows SMB Printer Sharing
-            Label lc1 = new Label() { Text = "Tùy chọn phụ 2 — Chia sẻ máy in Windows cũ (SMB, hay bị treo/hỏi mật khẩu trên Win 10/11):", UseMnemonic = false, Font = _fontBold, ForeColor = TextMuted, Location = new Point(14, cy), AutoSize = true };
-            cy += 22;
-            Label lps = new Label() { Text = "Tên chia sẻ trên Laptop:", AutoSize = true, Location = new Point(14, cy + 5) };
-            _txtPcShareName = new TextBox() { Location = new Point(172, cy + 2), Width = 170, Text = "MayInNhiet" };
-            Button btnConnShare = MakeFlatButton("Kết nối máy in chia sẻ (SMB)", Color.FromArgb(100, 116, 139), Color.White, 224, 30);
-            btnConnShare.AutoSize = true; btnConnShare.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnConnShare.Padding = new Padding(10, 4, 10, 4);
-            btnConnShare.Location = new Point(358, cy - 1);
-            btnConnShare.Click += OnConnectWindowsShare;
-            _pnlClientBox.Controls.AddRange(new Control[] { lc1, lps, _txtPcShareName, btnConnShare });
+            _txtPcShareName = new TextBox() { Visible = false, Text = "MayInNhiet" };
 
             scroll.Controls.Add(_pnlClientBox);
             page.Controls.Add(scroll);
@@ -1534,22 +1645,18 @@ namespace HadoPrint
             _numClientPort.Value = Math.Max(1024, Math.Min(65535, _config.HttpPort));
             _txtClientPin.Text = _config.AuthPin ?? "";
 
-            _chkMono.Checked = _config.DefaultConvertMono;
-            _chkDither.Checked = _config.DefaultDithering;
-            _chkDither.Enabled = _chkMono.Checked;
-            _trkThreshold.Value = Math.Max(40, Math.Min(220, _config.DefaultThreshold));
-            _trkThreshold.Enabled = _chkMono.Checked;
-            _lblThresholdVal.Text = _trkThreshold.Value.ToString();
-            _chkFit.Checked = _config.DefaultFitToPage;
-            _numMargin.Value = Math.Max(0, Math.Min(25, _config.DefaultMarginMm));
-            _chkAutoCut.Checked = _config.AutoCutAfterPrint;
-            _chkTextAutoCut.Checked = _config.AutoCutAfterPrint;
-            if (_chkEscPosRaster != null) _chkEscPosRaster.Checked = _config.UseEscPosRaster;
+            double tplW = (_config.CustomWidthMm >= 10 && _config.CustomWidthMm <= 80) ? _config.CustomWidthMm : 72;
+            bool autoLen = (_config.CustomHeightMm <= 0);
+            double tplH = (_config.CustomHeightMm >= 10 && _config.CustomHeightMm <= 1000) ? _config.CustomHeightMm : 105;
+            if (_numTplW != null) _numTplW.Value = (decimal)tplW;
+            if (_chkTplRoll != null) _chkTplRoll.Checked = autoLen;
+            if (_numTplH != null) { _numTplH.Value = (decimal)tplH; _numTplH.Enabled = !autoLen; }
+            if (_chkTplCut != null) _chkTplCut.Checked = _config.AutoCutAfterPrint;
+            if (_chkTplEscPos != null) _chkTplEscPos.Checked = _config.UseEscPosRaster;
+            int feedVal = Math.Max(0, Math.Min(8, _config.FeedLinesAfterPrint));
+            if (_numTplFeedLines != null) _numTplFeedLines.Value = feedVal;
 
-            if (string.IsNullOrEmpty(_config.WatchFolderPath))
-                _config.WatchFolderPath = SystemSetup.GetDefaultWatchFolder();
-            _txtWatchFolder.Text = _config.WatchFolderPath;
-            _chkWatchFolder.Checked = _config.EnableWatchFolder;
+            _config.EnableWatchFolder = false;
             if (_chkAutoUpdate != null) _chkAutoUpdate.Checked = _config.AutoCheckUpdate;
             if (_chkSaveToServer != null) _chkSaveToServer.Checked = _config.SyncPaperSaveToServer;
             if (_chkApplyLaptopPrinter != null) _chkApplyLaptopPrinter.Checked = _config.SyncPaperApplyLaptopPrinter;
@@ -1557,14 +1664,6 @@ namespace HadoPrint
             if (_chkApplyPcPrinter != null) _chkApplyPcPrinter.Checked = _config.SyncPaperApplyPcPrinter;
             RefreshPaperProfileUi();
             RefreshPcDriverList();
-
-            // Preset
-            int idx = 0;
-            for (int i = 0; i < _presets.Count; i++)
-            {
-                if (_presets[i].Id == _config.LastPaperPresetId) { idx = i; break; }
-            }
-            _cboPreset.SelectedIndex = idx;
 
             if (_config.Mode == (int)AppMode.Client) _radClientMode.Checked = true;
             else _radServerMode.Checked = true;
@@ -1611,7 +1710,6 @@ namespace HadoPrint
         private void ShutdownServices()
         {
             try { if (_pollTimer != null) _pollTimer.Stop(); } catch { }
-            try { if (_watchTimer != null) _watchTimer.Stop(); } catch { }
             try { if (_updateCheckTimer != null) _updateCheckTimer.Stop(); } catch { }
             try { if (_server != null) _server.Stop(); } catch { }
             try { if (_engine != null) _engine.Stop(); } catch { }
@@ -1875,8 +1973,7 @@ namespace HadoPrint
                 DialogResult dr = MessageBox.Show(
                     "CẢNH BÁO: Driver 'Generic / Text Only' sẽ LÀM MẤT toàn bộ định dạng, hình ảnh, font chữ, mã vạch và KHÔNG gửi lệnh cắt giấy khi bấm Ctrl+P!\r\n\r\n" +
                     "Để in ĐÚNG trang in & tự cắt giấy giống Laptop:\r\n" +
-                    "• Tốt nhất: Dùng 'Cách 1 (Thư mục tự động in + Microsoft Print to PDF)' ngay phía trên.\r\n" +
-                    "• Hoặc cài đúng driver '" + (string.IsNullOrEmpty(_lastLaptopDriver) ? "Xprinter/Rongta" : _lastLaptopDriver) + "' trên PC rồi chọn lại ở đây.\r\n\r\n" +
+                    "• Hãy cài đúng driver '" + (string.IsNullOrEmpty(_lastLaptopDriver) ? "XP-80C" : _lastLaptopDriver) + "' trên PC rồi chọn lại ở đây.\r\n\r\n" +
                     "Bạn có chắc chắn vẫn muốn tạo với 'Generic / Text Only' không?",
                     "Cảnh báo driver Generic / Text Only",
                     MessageBoxButtons.YesNo,
@@ -1912,11 +2009,11 @@ namespace HadoPrint
                 if (_cboPaperProfile.SelectedItem is PaperProfileDto)
                 {
                     PaperProfileDto cur = (PaperProfileDto)_cboPaperProfile.SelectedItem;
-                    _txtProfileName.Text = cur.Name;
-                    _numProfileW.Value = (decimal)Math.Max(20, Math.Min(350, cur.WidthMm));
-                    _chkProfileRoll.Checked = cur.IsContinuousRoll;
-                    _numProfileH.Value = (decimal)Math.Max(0, Math.Min(600, cur.HeightMm));
-                    _numProfileH.Enabled = !cur.IsContinuousRoll;
+                    _txtProfileName.Text = string.IsNullOrEmpty(cur.Name) ? "custom" : cur.Name;
+                    _numProfileW.Value = (decimal)Math.Max(10, Math.Min(80, cur.WidthMm > 0 ? cur.WidthMm : 72));
+                    _chkProfileRoll.Checked = false;
+                    _numProfileH.Value = (decimal)Math.Max(10, Math.Min(1000, cur.HeightMm > 0 ? cur.HeightMm : 105));
+                    _numProfileH.Enabled = true;
                 }
             }
             finally
@@ -2059,15 +2156,10 @@ namespace HadoPrint
 
         private void ApplyProfileToTab0Controls(PaperProfileDto prof)
         {
-            if (_cboPreset == null) return;
-            for (int i = 0; i < _presets.Count; i++)
-            {
-                if (_presets[i].Id == "custom") { _cboPreset.SelectedIndex = i; break; }
-            }
-            _numCustomW.Value = (decimal)Math.Max(20, Math.Min(300, prof.WidthMm));
-            _chkRoll.Checked = prof.IsContinuousRoll;
-            _numCustomH.Value = (decimal)Math.Max(0, Math.Min(500, prof.HeightMm));
-            _numCustomH.Enabled = !prof.IsContinuousRoll;
+            if (prof == null) return;
+            if (_numTplW != null) _numTplW.Value = (decimal)Math.Max(10, Math.Min(80, prof.WidthMm > 0 ? prof.WidthMm : 72));
+            if (_numTplH != null) _numTplH.Value = (decimal)Math.Max(0, Math.Min(1000, prof.IsContinuousRoll ? 0 : prof.HeightMm));
+            if (_chkTplRoll != null) _chkTplRoll.Checked = prof.IsContinuousRoll;
         }
 
         private void OnPullProfilesFromServerClick(object sender, EventArgs e)
@@ -2173,48 +2265,6 @@ namespace HadoPrint
             }
             if (!string.IsNullOrEmpty(current)) _cboPcDriver.Text = current;
             else if (drivers.Count > 0) _cboPcDriver.SelectedIndex = 0;
-        }
-
-        private void OnWatchFolderSettingChanged(object sender, EventArgs e)
-        {
-            _config.EnableWatchFolder = _chkWatchFolder.Checked;
-            _config.WatchFolderPath = _txtWatchFolder.Text.Trim();
-            if (_config.EnableWatchFolder && !string.IsNullOrEmpty(_config.WatchFolderPath))
-            {
-                try { Directory.CreateDirectory(_config.WatchFolderPath); } catch { }
-                SetFooter("Đã bật thư mục tự động in: " + _config.WatchFolderPath);
-            }
-            _store.SaveConfig(_config);
-        }
-
-        private void OnPickWatchFolder(object sender, EventArgs e)
-        {
-            using (FolderBrowserDialog fbd = new FolderBrowserDialog())
-            {
-                fbd.Description = "Chọn thư mục để Hado Print tự động in PDF/Ảnh khi lưu từ Ctrl+P";
-                if (Directory.Exists(_txtWatchFolder.Text)) fbd.SelectedPath = _txtWatchFolder.Text;
-                if (fbd.ShowDialog(this) == DialogResult.OK)
-                {
-                    _txtWatchFolder.Text = fbd.SelectedPath;
-                    _config.WatchFolderPath = fbd.SelectedPath;
-                    _store.SaveConfig(_config);
-                }
-            }
-        }
-
-        private void OnOpenWatchFolder(object sender, EventArgs e)
-        {
-            string dir = _txtWatchFolder.Text.Trim();
-            if (string.IsNullOrEmpty(dir)) dir = SystemSetup.GetDefaultWatchFolder();
-            try
-            {
-                Directory.CreateDirectory(dir);
-                System.Diagnostics.Process.Start("explorer.exe", dir);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Không mở được thư mục: " + ex.Message, "Hado Print", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
         }
 
         private void ScanWatchFolderAsync()
@@ -2582,6 +2632,7 @@ namespace HadoPrint
         private void InitDefaultTemplateVars()
         {
             _templateVarValues["carrier"] = "SPX Express";
+            _templateVarValues["route_code"] = "HCB-51-79-HM16-N";
             _templateVarValues["date"] = DateTime.Now.ToString("dd/MM/yyyy HH:mm");
             _templateVarValues["order_id"] = "SPXVN051234567890";
             _templateVarValues["shop_name"] = "HADO STORE";
@@ -2590,6 +2641,7 @@ namespace HadoPrint
             _templateVarValues["phone"] = "0987 654 321";
             _templateVarValues["address"] = "123 Lê Lợi, Quận 1, TP.HCM";
             _templateVarValues["items"] = "1x Áo thun cotton (L), 1x Mũ lưỡi trai";
+            _templateVarValues["qty"] = "2";
             _templateVarValues["cod"] = "245.000đ";
             _templateVarValues["total"] = "75.000đ";
             _templateVarValues["table"] = "05";
@@ -2622,15 +2674,37 @@ namespace HadoPrint
             try
             {
                 _txtHtmlEditor.Text = File.ReadAllText(item.FullPath, System.Text.Encoding.UTF8);
-                _numTplW.Value = (decimal)Math.Max(20, Math.Min(350, item.SuggestedWidthMm));
-                _chkTplRoll.Checked = item.SuggestedRoll;
-                _numTplH.Value = (decimal)Math.Max(0, Math.Min(600, item.SuggestedHeightMm));
-                _numTplH.Enabled = !item.SuggestedRoll;
                 RefreshTemplateVarsGrid(_txtHtmlEditor.Text);
             }
             catch { }
             finally { _updatingTemplateUi = false; }
             UpdateTextPreview();
+        }
+
+        private static string FriendlyVarLabel(string key)
+        {
+            switch ((key ?? "").ToLowerInvariant())
+            {
+                case "carrier": return "Đơn vị vận chuyển";
+                case "route_code": return "Mã tuyến / phân loại";
+                case "order_id": return "Mã vận đơn / đơn hàng";
+                case "date": return "Ngày giờ";
+                case "shop_name": return "Tên cửa hàng";
+                case "shop_phone": return "SĐT người gửi";
+                case "customer": return "Tên khách hàng";
+                case "phone": return "SĐT người nhận";
+                case "address": return "Địa chỉ";
+                case "items": return "Sản phẩm / Món";
+                case "qty": return "Số lượng";
+                case "cod": return "Thu hộ (COD)";
+                case "total": return "Tổng cộng";
+                case "note": return "Ghi chú";
+                case "table": return "Số bàn";
+                case "product_name": return "Tên sản phẩm";
+                case "price": return "Giá bán";
+                case "sku": return "Mã SKU";
+                default: return key;
+            }
         }
 
         private void RefreshTemplateVarsGrid(string html)
@@ -2646,21 +2720,52 @@ namespace HadoPrint
                 {
                     string val = "";
                     _templateVarValues.TryGetValue(k, out val);
-                    _dgvTemplateVars.Rows.Add(k, val ?? "");
+                    int rIdx = _dgvTemplateVars.Rows.Add(FriendlyVarLabel(k), val ?? "");
+                    _dgvTemplateVars.Rows[rIdx].Cells[0].Tag = k;
                 }
             }
             finally { _updatingTemplateUi = prev; }
         }
 
-        private void OnTplPresetChanged(object sender, EventArgs e)
+        private void LayoutTemplatePaperPreview()
         {
-            PaperPreset p = _cboTplPreset.SelectedItem as PaperPreset;
-            if (p == null || p.Id == "custom") return;
-            _numTplW.Value = (decimal)Math.Max(20, Math.Min(350, p.WidthMm));
-            _chkTplRoll.Checked = p.IsContinuousRoll;
-            _numTplH.Value = (decimal)Math.Max(0, Math.Min(600, p.HeightMm));
-            _numTplH.Enabled = !p.IsContinuousRoll;
-            ScheduleTextPreview();
+            if (_pnlTplPaperHost == null || _pnlTplPaperFrame == null) return;
+            double wMm = _numTplW != null ? (double)_numTplW.Value : 72;
+            bool isAuto = (_chkTplRoll != null && _chkTplRoll.Checked);
+            double hMm = (!isAuto && _numTplH != null) ? (double)_numTplH.Value : 0;
+            if (wMm < 10) wMm = 72;
+
+            int availW = Math.Max(220, _pnlTplPaperHost.ClientSize.Width - 36);
+            int natW = (int)Math.Round(wMm / 25.4 * 96.0);
+            int frameW = Math.Min(availW, Math.Max(272, natW));
+
+            double effH = hMm;
+            if (isAuto || hMm <= 0)
+            {
+                // Measure live rendered content height from WebBrowser so preview matches exact auto-cut paper length
+                int docH = 0;
+                try
+                {
+                    if (_wbTemplatePreview != null && _wbTemplatePreview.Document != null && _wbTemplatePreview.Document.Body != null)
+                        docH = _wbTemplatePreview.Document.Body.ScrollRectangle.Height;
+                }
+                catch { }
+                effH = docH > 40 ? Math.Round(docH / Math.Max(1.0, frameW) * wMm, 1) : (wMm * 1.45);
+                if (effH < 25) effH = 25;
+            }
+
+            int frameH = (int)Math.Round(frameW * (effH / wMm));
+            _pnlTplPaperFrame.Size = new Size(frameW + 2, frameH + 2);
+            int lx = Math.Max(12, (_pnlTplPaperHost.ClientSize.Width - _pnlTplPaperFrame.Width) / 2);
+            int ly = Math.Max(12, (_pnlTplPaperHost.ClientSize.Height - _pnlTplPaperFrame.Height) / 2);
+            _pnlTplPaperFrame.Location = new Point(lx, ly);
+
+            if (_lblTplPrevTitle != null)
+            {
+                _lblTplPrevTitle.Text = isAuto
+                    ? string.Format("3. Preview — {0:0.#} mm × Tự cắt (~{1:0.#} mm)", wMm, effH)
+                    : string.Format("3. Preview — {0:0.#} × {1:0.#} mm", wMm, hMm);
+            }
         }
 
         private void OnNewTemplateClick(object sender, EventArgs e)
@@ -2719,10 +2824,11 @@ namespace HadoPrint
                 string raw = _txtHtmlEditor.Text;
                 RefreshTemplateVarsGrid(raw);
                 string merged = HtmlTemplateEngine.ApplyVariables(raw, _templateVarValues);
-                double w = _numTplW != null ? (double)_numTplW.Value : 80;
-                double h = _numTplH != null ? (double)_numTplH.Value : 0;
+                double w = _numTplW != null ? (double)_numTplW.Value : 72;
+                double h = _numTplH != null ? (double)_numTplH.Value : 105;
                 bool roll = _chkTplRoll != null && _chkTplRoll.Checked;
-                _wbTemplatePreview.DocumentText = HtmlTemplateEngine.WrapPreviewHtml(merged, w, h, roll);
+                LayoutTemplatePaperPreview();
+                _wbTemplatePreview.DocumentText = HtmlTemplateEngine.WrapPreviewHtml(merged, w, h, roll, true);
             }
             catch { }
         }
@@ -2739,6 +2845,7 @@ namespace HadoPrint
                 o.Copies = (int)_numTplCopies.Value;
                 o.AutoCut = _chkTplCut.Checked;
                 o.UseEscPosRaster = _chkTplEscPos.Checked;
+                o.FeedLinesAfterPrint = (_numTplFeedLines != null) ? (int)_numTplFeedLines.Value : _config.FeedLinesAfterPrint;
                 o.FitToPage = true;
                 o.ScaleMode = "fit";
                 o.AutoCenter = true;
@@ -2788,18 +2895,17 @@ namespace HadoPrint
 
             o.AutoCut = _chkAutoCut.Checked;
             o.UseEscPosRaster = (_chkEscPosRaster != null) ? _chkEscPosRaster.Checked : _config.UseEscPosRaster;
+            o.FeedLinesAfterPrint = (_numFeedLines != null) ? (int)_numFeedLines.Value : _config.FeedLinesAfterPrint;
             return o;
         }
 
         private void PersistPrintDefaults()
         {
-            _config.DefaultConvertMono = _chkMono.Checked;
-            _config.DefaultDithering = _chkDither.Checked;
-            _config.DefaultThreshold = _trkThreshold.Value;
-            _config.DefaultFitToPage = _chkFit.Checked;
-            _config.DefaultMarginMm = (int)_numMargin.Value;
-            _config.AutoCutAfterPrint = _chkAutoCut.Checked;
-            if (_chkEscPosRaster != null) _config.UseEscPosRaster = _chkEscPosRaster.Checked;
+            if (_numTplW != null) _config.CustomWidthMm = (double)_numTplW.Value;
+            if (_numTplH != null) _config.CustomHeightMm = (double)_numTplH.Value;
+            if (_chkTplCut != null) _config.AutoCutAfterPrint = _chkTplCut.Checked;
+            if (_chkTplEscPos != null) _config.UseEscPosRaster = _chkTplEscPos.Checked;
+            if (_numTplFeedLines != null) _config.FeedLinesAfterPrint = (int)_numTplFeedLines.Value;
             _store.SaveConfig(_config);
         }
 
@@ -3440,8 +3546,9 @@ namespace HadoPrint
             DataGridView g = new DataGridView();
             g.Dock = DockStyle.Fill;
             g.BackgroundColor = Color.White;
-            g.BorderStyle = BorderStyle.FixedSingle;
-            g.GridColor = Color.FromArgb(226, 232, 240);
+            g.BorderStyle = BorderStyle.None;
+            g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+            g.GridColor = Color.FromArgb(241, 245, 249);
             g.RowHeadersVisible = false;
             g.AllowUserToAddRows = false;
             g.AllowUserToDeleteRows = false;
@@ -3450,13 +3557,42 @@ namespace HadoPrint
             g.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             g.MultiSelect = false;
             g.EnableHeadersVisualStyles = false;
-            g.ColumnHeadersHeight = 32;
-            g.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(241, 245, 249);
-            g.ColumnHeadersDefaultCellStyle.ForeColor = TextDark;
-            g.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            g.ColumnHeadersHeight = 34;
+            g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+            g.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
+            g.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
+            g.ColumnHeadersDefaultCellStyle.ForeColor = TextMuted;
+            g.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 8.8f, FontStyle.Bold);
+            g.ColumnHeadersDefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
+            g.DefaultCellStyle.Padding = new Padding(6, 2, 6, 2);
             g.DefaultCellStyle.SelectionBackColor = Color.FromArgb(219, 234, 254);
             g.DefaultCellStyle.SelectionForeColor = TextDark;
-            g.RowTemplate.Height = 28;
+            g.RowTemplate.Height = 32;
+            g.CellFormatting += delegate(object s, DataGridViewCellFormattingEventArgs ev)
+            {
+                if (ev.ColumnIndex != 0 || ev.Value == null) return;
+                string st = ev.Value.ToString();
+                if (st.IndexOf("Hoàn tất", StringComparison.OrdinalIgnoreCase) >= 0 || st.IndexOf("Thành công", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    ev.CellStyle.ForeColor = SuccessGreen;
+                    ev.CellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+                }
+                else if (st.IndexOf("Lỗi", StringComparison.OrdinalIgnoreCase) >= 0 || st.IndexOf("Hủy", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    ev.CellStyle.ForeColor = DangerRed;
+                    ev.CellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+                }
+                else if (st.IndexOf("Đang in", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    ev.CellStyle.ForeColor = PrimaryBlue;
+                    ev.CellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+                }
+                else if (st.IndexOf("chờ", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    ev.CellStyle.ForeColor = WarnAmber;
+                    ev.CellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+                }
+            };
             return g;
         }
     }

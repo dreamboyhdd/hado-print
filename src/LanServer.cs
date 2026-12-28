@@ -579,6 +579,7 @@ namespace HadoPrint
             opts.Threshold = _config.DefaultThreshold;
             opts.AutoCut = _config.AutoCutAfterPrint;
             opts.UseEscPosRaster = _config.UseEscPosRaster;
+            opts.FeedLinesAfterPrint = _config.FeedLinesAfterPrint;
 
             if (ext == ".pdf" || ext == ".png" || ext == ".jpg" || ext == ".bmp")
             {

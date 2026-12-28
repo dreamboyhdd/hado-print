@@ -7,7 +7,7 @@ namespace HadoPrint
     public static class AppMeta
     {
         public const string AppName = "Hado Print";
-        public const string AppVersion = "1.0.3";
+        public const string AppVersion = "1.0.4";
         public const string GitHubRepo = "dreamboyhdd/hado-print";
     }
 
@@ -53,17 +53,7 @@ namespace HadoPrint
         public static List<PaperPreset> GetDefaults()
         {
             List<PaperPreset> list = new List<PaperPreset>();
-            list.Add(new PaperPreset("r80", "Cuộn hóa đơn 80mm (K80)", 80, 0, true));
-            list.Add(new PaperPreset("r58", "Cuộn hóa đơn 58mm (K58)", 58, 0, true));
-            list.Add(new PaperPreset("a7", "Vận đơn 74 x 105 mm (A7 - XP-80C)", 74, 105, false));
-            list.Add(new PaperPreset("a6", "Tem vận chuyển 100 x 150 mm (A6)", 100, 150, false));
-            list.Add(new PaperPreset("l75x100", "Tem vận chuyển 75 x 100 mm", 75, 100, false));
-            list.Add(new PaperPreset("l50x30", "Tem mã vạch 50 x 30 mm", 50, 30, false));
-            list.Add(new PaperPreset("l40x30", "Tem mã vạch 40 x 30 mm", 40, 30, false));
-            list.Add(new PaperPreset("l35x22", "Tem giá 35 x 22 mm", 35, 22, false));
-            list.Add(new PaperPreset("a5", "Khổ A5 (148 x 210 mm)", 148, 210, false));
-            list.Add(new PaperPreset("a4", "Khổ A4 (210 x 297 mm)", 210, 297, false));
-            list.Add(new PaperPreset("custom", "Tùy chỉnh kích thước (mm)...", 80, 100, false));
+            list.Add(new PaperPreset("custom", "Khổ custom (72 × 105 mm)", 72, 105, false));
             return list;
         }
     }
@@ -131,6 +121,7 @@ namespace HadoPrint
         public bool Grayscale { get; set; }
         public bool AutoCut { get; set; } // Extra ESC/POS cut command (disabled by default to avoid double-cut with Windows driver)
         public bool UseEscPosRaster { get; set; } // Send GS v 0 raster directly (fixes blank pages on receipt printers)
+        public int FeedLinesAfterPrint { get; set; } // 0..8 blank lines before cut in ESC/POS mode (default 1 for minimal waste)
         public float TextFontSize { get; set; }
         public bool TextBold { get; set; }
         public string TextAlign { get; set; } // left, center, right
@@ -167,6 +158,7 @@ namespace HadoPrint
             Grayscale = false;
             AutoCut = false;
             UseEscPosRaster = false;
+            FeedLinesAfterPrint = 0;
             TextFontSize = 10f;
             TextBold = false;
             TextAlign = "left";
@@ -285,6 +277,7 @@ namespace HadoPrint
         public int DefaultMarginMm { get; set; }
         public bool AutoCutAfterPrint { get; set; }
         public bool UseEscPosRaster { get; set; }
+        public int FeedLinesAfterPrint { get; set; }
         public int ConfigVersion { get; set; }
         public bool EnableWatchFolder { get; set; }
         public string WatchFolderPath { get; set; }
@@ -312,26 +305,27 @@ namespace HadoPrint
             CloseToTray = true;
             SaveHistoryFiles = true;
             MaxHistoryItems = 200;
-            LastPaperPresetId = "r80";
-            CustomWidthMm = 80;
-            CustomHeightMm = 100;
+            LastPaperPresetId = "custom";
+            CustomWidthMm = 72;
+            CustomHeightMm = 0;
             DefaultConvertMono = false;
             DefaultDithering = false;
-            DefaultThreshold = 150;
+            DefaultThreshold = 185;
             DefaultDpi = 203;
             DefaultFitToPage = true;
             DefaultMarginMm = 1;
-            AutoCutAfterPrint = false;
-            UseEscPosRaster = false;
-            ConfigVersion = 2;
+            AutoCutAfterPrint = true;
+            UseEscPosRaster = true;
+            FeedLinesAfterPrint = 0;
+            ConfigVersion = 3;
             EnableWatchFolder = false;
             WatchFolderPath = "";
             AutoCheckUpdate = true;
             AutoDownloadUpdate = true;
             GitHubRepo = AppMeta.GitHubRepo;
             PaperProfiles = new List<PaperProfileDto>();
-            PaperProfiles.Add(new PaperProfileDto() { Name = "74 x 105 mm (A7)", WidthMm = 74, HeightMm = 105, IsContinuousRoll = false, SavedBy = "Mặc định" });
-            ActivePaperProfileName = "74 x 105 mm (A7)";
+            PaperProfiles.Add(new PaperProfileDto() { Name = "custom", WidthMm = 72, HeightMm = 105, IsContinuousRoll = false, SavedBy = "Mặc định" });
+            ActivePaperProfileName = "custom";
             SyncPaperSaveToServer = true;
             SyncPaperApplyLaptopPrinter = true;
             SyncPaperSaveToClient = true;

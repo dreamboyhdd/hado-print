@@ -170,6 +170,162 @@ namespace HadoPrint
         [DllImport("winspool.drv", SetLastError = true)]
         private static extern bool WritePrinter(IntPtr hPrinter, IntPtr pBytes, uint dwCount, out uint dwWritten);
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SIZEL
+        {
+            public int cx;
+            public int cy;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECTL
+        {
+            public int left;
+            public int top;
+            public int right;
+            public int bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct FORM_INFO_1
+        {
+            public uint Flags; // 0 = USER, 1 = BUILTIN, 2 = PRINTER
+            public string pName;
+            public SIZEL Size;
+            public RECTL ImageableArea;
+        }
+
+        [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool EnumForms(IntPtr hPrinter, uint Level, IntPtr pForm, uint cbBuf, out uint pcbNeeded, out uint pcReturned);
+
+        [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern int DeviceCapabilities(string pDevice, string pPort, short fwCapability, IntPtr pOutput, IntPtr pDevMode);
+
+        public class DriverPaperInfo
+        {
+            public short RawId { get; set; }
+            public string Name { get; set; }
+            public double WidthMm { get; set; }
+            public double HeightMm { get; set; }
+            public bool IsCustom
+            {
+                get
+                {
+                    string n = (Name ?? "").Trim().ToLowerInvariant();
+                    return n == "custom" || n.Contains("user defined") || n.Contains("tùy chỉnh");
+                }
+            }
+        }
+
+        public static List<DriverPaperInfo> ListDriverPaperSizes(string printerName)
+        {
+            List<DriverPaperInfo> list = new List<DriverPaperInfo>();
+            if (string.IsNullOrEmpty(printerName)) printerName = GetDefaultPrinterName();
+            if (string.IsNullOrEmpty(printerName)) return list;
+
+            try
+            {
+                int n = DeviceCapabilities(printerName, "", 16, IntPtr.Zero, IntPtr.Zero); // DC_PAPERNAMES
+                if (n <= 0 || n > 1000) return list;
+
+                IntPtr namesPtr = Marshal.AllocHGlobal(n * 64 * 2);
+                IntPtr idsPtr = Marshal.AllocHGlobal(n * 2);
+                IntPtr sizesPtr = Marshal.AllocHGlobal(n * 8);
+                try
+                {
+                    int nNames = DeviceCapabilities(printerName, "", 16, namesPtr, IntPtr.Zero);
+                    int nIds = DeviceCapabilities(printerName, "", 2, idsPtr, IntPtr.Zero);      // DC_PAPERS
+                    int nSizes = DeviceCapabilities(printerName, "", 3, sizesPtr, IntPtr.Zero);  // DC_PAPERSIZE
+                    int count = Math.Min(nNames, n);
+                    for (int i = 0; i < count; i++)
+                    {
+                        DriverPaperInfo dp = new DriverPaperInfo();
+                        dp.Name = Marshal.PtrToStringUni(new IntPtr(namesPtr.ToInt64() + i * 128), 64).TrimEnd('\0');
+                        dp.RawId = (i < nIds) ? Marshal.ReadInt16(idsPtr, i * 2) : (short)0;
+                        if (i < nSizes)
+                        {
+                            dp.WidthMm = Math.Round(Marshal.ReadInt32(sizesPtr, i * 8) / 10.0, 1);
+                            dp.HeightMm = Math.Round(Marshal.ReadInt32(sizesPtr, i * 8 + 4) / 10.0, 1);
+                        }
+                        list.Add(dp);
+                    }
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(namesPtr);
+                    Marshal.FreeHGlobal(idsPtr);
+                    Marshal.FreeHGlobal(sizesPtr);
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        public class WindowsFormInfo
+        {
+            public string Name { get; set; }
+            public double WidthMm { get; set; }
+            public double HeightMm { get; set; }
+            public uint Flags { get; set; }
+            public string KindText
+            {
+                get
+                {
+                    if (Flags == 0) return "Tự tạo (User)";
+                    if (Flags == 1) return "Hệ thống (Built-in)";
+                    return "Driver máy in";
+                }
+            }
+            public bool IsUserForm { get { return Flags == 0; } }
+        }
+
+        public static List<WindowsFormInfo> ListWindowsForms(string printerName)
+        {
+            List<WindowsFormInfo> list = new List<WindowsFormInfo>();
+            if (string.IsNullOrEmpty(printerName)) printerName = GetDefaultPrinterName();
+            if (string.IsNullOrEmpty(printerName)) return list;
+
+            IntPtr hPrinter;
+            if (!OpenPrinter(printerName, out hPrinter, IntPtr.Zero)) return list;
+            try
+            {
+                uint needed = 0;
+                uint returned = 0;
+                EnumForms(hPrinter, 1, IntPtr.Zero, 0, out needed, out returned);
+                if (needed == 0) return list;
+
+                IntPtr buf = Marshal.AllocHGlobal((int)needed);
+                try
+                {
+                    if (EnumForms(hPrinter, 1, buf, needed, out needed, out returned))
+                    {
+                        int sz = Marshal.SizeOf(typeof(FORM_INFO_1));
+                        for (int i = 0; i < returned; i++)
+                        {
+                            IntPtr ptr = new IntPtr(buf.ToInt64() + i * sz);
+                            FORM_INFO_1 fi = (FORM_INFO_1)Marshal.PtrToStructure(ptr, typeof(FORM_INFO_1));
+                            WindowsFormInfo wf = new WindowsFormInfo();
+                            wf.Name = fi.pName ?? "";
+                            wf.WidthMm = Math.Round(fi.Size.cx / 1000.0, 1);
+                            wf.HeightMm = Math.Round(fi.Size.cy / 1000.0, 1);
+                            wf.Flags = fi.Flags;
+                            list.Add(wf);
+                        }
+                    }
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(buf);
+                }
+            }
+            catch { }
+            finally
+            {
+                ClosePrinter(hPrinter);
+            }
+            return list;
+        }
+
         public static string GetDefaultPrinterName()
         {
             try

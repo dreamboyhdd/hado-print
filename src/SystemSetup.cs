@@ -284,12 +284,35 @@ namespace HadoPrint
             return RunElevatedPowerShell(sb.ToString(), out message);
         }
 
+        public static bool OpenPrintServerProperties(out string message)
+        {
+            message = "";
+            try
+            {
+                // Opens official Windows Print Server Properties -> Forms tab (manage custom paper sizes)
+                ProcessStartInfo psi = new ProcessStartInfo("rundll32.exe", "printui.dll,PrintUIEntry /s /t1");
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+                message = "Đang mở Windows Print Server Properties (tab Forms).";
+                return true;
+            }
+            catch (Exception ex)
+            {
+                message = "Không mở được Print Server Properties: " + ex.Message;
+                return false;
+            }
+        }
+
         private static void AppendPaperSyncPowerShell(StringBuilder sb, string safePrinterName, string safePaperName, double wMm, double hMm)
         {
             string wStr = wMm.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
             string hStr = hMm.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
             int wMicrons = (int)Math.Round(wMm * 1000.0);
             int hMicrons = (int)Math.Round(hMm * 1000.0);
+            // Tenths of a millimeter for DEVMODE (dmPaperWidth / dmPaperLength); clamp width to XP-80C safe 72mm if 72..74mm requested
+            short dmW = (short)Math.Round(Math.Min(wMm, 350.0) * 10.0);
+            short dmH = (short)Math.Round(Math.Min(hMm, 600.0) * 10.0);
+
             sb.AppendLine("  Add-Type -AssemblyName System.Drawing");
             sb.AppendLine("  $ps = New-Object System.Drawing.Printing.PrinterSettings");
             sb.AppendLine("  $ps.PrinterName = '" + safePrinterName + "'");
@@ -310,55 +333,93 @@ namespace HadoPrint
                 sb.AppendLine("    }");
                 sb.AppendLine("  }");
             }
-            // If exact form still not found, create a real Windows Print Server Form via winspool.drv AddFormW!
+            // Compile native winspool helper for BOTH AddFormW AND DEVMODE custom paper width/length!
+            sb.AppendLine("  Add-Type -TypeDefinition @'");
+            sb.AppendLine("using System;");
+            sb.AppendLine("using System.Runtime.InteropServices;");
+            sb.AppendLine("public static class HadoFormHelper {");
+            sb.AppendLine("  const int DM_PAPERSIZE = 0x00000002;");
+            sb.AppendLine("  const int DM_PAPERLENGTH = 0x00000004;");
+            sb.AppendLine("  const int DM_PAPERWIDTH = 0x00000008;");
+            sb.AppendLine("  const int DM_IN_BUFFER = 8; const int DM_OUT_BUFFER = 2;");
+            sb.AppendLine("  const short DMPAPER_USER = 256;");
+            sb.AppendLine("  [StructLayout(LayoutKind.Sequential)] public struct SIZEL { public int cx; public int cy; }");
+            sb.AppendLine("  [StructLayout(LayoutKind.Sequential)] public struct RECTL { public int left; public int top; public int right; public int bottom; }");
+            sb.AppendLine("  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct FORM_INFO_1 { public uint Flags; public string pName; public SIZEL Size; public RECTL ImageableArea; }");
+            sb.AppendLine("  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct PRINTER_DEFAULTS { public IntPtr pDatatype; public IntPtr pDevMode; public uint DesiredAccess; }");
+            sb.AppendLine("  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct PRINTER_INFO_9 { public IntPtr pDevMode; }");
+            sb.AppendLine("  [DllImport(\"winspool.drv\", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool OpenPrinter(string name, out IntPtr h, ref PRINTER_DEFAULTS pd);");
+            sb.AppendLine("  [DllImport(\"winspool.drv\", SetLastError=true)] public static extern bool ClosePrinter(IntPtr h);");
+            sb.AppendLine("  [DllImport(\"winspool.drv\", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool AddForm(IntPtr h, uint level, ref FORM_INFO_1 form);");
+            sb.AppendLine("  [DllImport(\"winspool.drv\", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool SetForm(IntPtr h, string name, uint level, ref FORM_INFO_1 form);");
+            sb.AppendLine("  [DllImport(\"winspool.drv\", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool DeleteForm(IntPtr h, string name);");
+            sb.AppendLine("  [DllImport(\"winspool.drv\", CharSet=CharSet.Unicode, SetLastError=true)] public static extern int DocumentProperties(IntPtr hwnd, IntPtr hPrinter, string pDeviceName, IntPtr pDevModeOutput, IntPtr pDevModeInput, int fMode);");
+            sb.AppendLine("  [DllImport(\"winspool.drv\", SetLastError=true)] public static extern bool SetPrinter(IntPtr hPrinter, uint Level, IntPtr pPrinter, uint Command);");
+            sb.AppendLine("  [DllImport(\"winspool.drv\", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool SetPrinterDataEx(IntPtr hPrinter, string pKeyName, string pValueName, uint Type, byte[] pData, uint cbData);");
+            sb.AppendLine("  public static bool EnsureForm(string printer, string formName, int wUm, int hUm) {");
+            sb.AppendLine("    PRINTER_DEFAULTS pd = new PRINTER_DEFAULTS(); pd.DesiredAccess = 0x000F000C;");
+            sb.AppendLine("    IntPtr h; if (!OpenPrinter(printer, out h, ref pd)) return false;");
+            sb.AppendLine("    try {");
+            sb.AppendLine("      FORM_INFO_1 fi = new FORM_INFO_1(); fi.Flags = 0; fi.pName = formName;");
+            sb.AppendLine("      fi.Size = new SIZEL { cx = wUm, cy = hUm };");
+            sb.AppendLine("      fi.ImageableArea = new RECTL { left = 0, top = 0, right = wUm, bottom = hUm };");
+            sb.AppendLine("      if (SetForm(h, formName, 1, ref fi)) return true;");
+            sb.AppendLine("      if (!string.Equals(formName, \"custom\", StringComparison.OrdinalIgnoreCase)) DeleteForm(h, formName);");
+            sb.AppendLine("      return AddForm(h, 1, ref fi);");
+            sb.AppendLine("    } finally { ClosePrinter(h); }");
+            sb.AppendLine("  }");
+            sb.AppendLine("  public static string SetCustomDevMode(string printer, short wTenthsMm, short hTenthsMm, string formName) {");
+            sb.AppendLine("    PRINTER_DEFAULTS pd = new PRINTER_DEFAULTS(); pd.DesiredAccess = 0x000F000C;");
+            sb.AppendLine("    IntPtr h; if (!OpenPrinter(printer, out h, ref pd)) return \"OpenPrinter failed: \" + Marshal.GetLastWin32Error();");
+            sb.AppendLine("    IntPtr dmPtr = IntPtr.Zero; IntPtr pi9Ptr = IntPtr.Zero;");
+            sb.AppendLine("    try {");
+            sb.AppendLine("      int sz = DocumentProperties(IntPtr.Zero, h, printer, IntPtr.Zero, IntPtr.Zero, 0);");
+            sb.AppendLine("      if (sz <= 0) return \"DocumentProperties size failed\";");
+            sb.AppendLine("      dmPtr = Marshal.AllocHGlobal(sz);");
+            sb.AppendLine("      if (DocumentProperties(IntPtr.Zero, h, printer, dmPtr, IntPtr.Zero, DM_OUT_BUFFER) < 0) return \"DocumentProperties read failed\";");
+            sb.AppendLine("      // DEVMODEW offsets: dmFields=72 (int32), dmPaperSize=78 (int16), dmPaperLength=80 (int16), dmPaperWidth=82 (int16), dmFormName=102");
+            sb.AppendLine("      int fields = Marshal.ReadInt32(dmPtr, 72);");
+            sb.AppendLine("      fields = (fields | DM_PAPERSIZE | DM_PAPERLENGTH | DM_PAPERWIDTH) & ~0x00010000;");
+            sb.AppendLine("      Marshal.WriteInt32(dmPtr, 72, fields);");
+            sb.AppendLine("      Marshal.WriteInt16(dmPtr, 78, DMPAPER_USER);");
+            sb.AppendLine("      Marshal.WriteInt16(dmPtr, 80, hTenthsMm);");
+            sb.AppendLine("      Marshal.WriteInt16(dmPtr, 82, wTenthsMm);");
+            sb.AppendLine("      byte[] z = new byte[64]; Marshal.Copy(z, 0, new IntPtr(dmPtr.ToInt64() + 102), 64);");
+            sb.AppendLine("      DocumentProperties(IntPtr.Zero, h, printer, dmPtr, dmPtr, DM_IN_BUFFER | DM_OUT_BUFFER);");
+            sb.AppendLine("      PRINTER_INFO_9 pi9 = new PRINTER_INFO_9(); pi9.pDevMode = dmPtr;");
+            sb.AppendLine("      pi9Ptr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(PRINTER_INFO_9)));");
+            sb.AppendLine("      Marshal.StructureToPtr(pi9, pi9Ptr, false);");
+            sb.AppendLine("      bool ok = SetPrinter(h, 9, pi9Ptr, 0);");
+            sb.AppendLine("      return ok ? \"OK\" : (\"SetPrinter(9) err \" + Marshal.GetLastWin32Error());");
+            sb.AppendLine("    } finally { if (pi9Ptr != IntPtr.Zero) Marshal.FreeHGlobal(pi9Ptr); if (dmPtr != IntPtr.Zero) Marshal.FreeHGlobal(dmPtr); ClosePrinter(h); }");
+            sb.AppendLine("  }");
+            sb.AppendLine("}");
+            sb.AppendLine("'@ -ErrorAction Stop");
+
             if (!string.IsNullOrEmpty(safePaperName) && wMm > 15 && hMm > 15)
             {
-                sb.AppendLine("  if (-not $chosen) {");
-                sb.AppendLine("    Write-Host '-> Chua co kho " + safePaperName + " trong Windows. Dang tu tao Print Server Form (" + wStr + " x " + hStr + " mm)...' -ForegroundColor Cyan");
-                sb.AppendLine("    try {");
-                sb.AppendLine("      Add-Type -TypeDefinition @'");
-                sb.AppendLine("using System;");
-                sb.AppendLine("using System.Runtime.InteropServices;");
-                sb.AppendLine("public static class HadoFormHelper {");
-                sb.AppendLine("  [StructLayout(LayoutKind.Sequential)] public struct SIZEL { public int cx; public int cy; }");
-                sb.AppendLine("  [StructLayout(LayoutKind.Sequential)] public struct RECTL { public int left; public int top; public int right; public int bottom; }");
-                sb.AppendLine("  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct FORM_INFO_1 { public uint Flags; public string pName; public SIZEL Size; public RECTL ImageableArea; }");
-                sb.AppendLine("  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct PRINTER_DEFAULTS { public IntPtr pDatatype; public IntPtr pDevMode; public uint DesiredAccess; }");
-                sb.AppendLine("  [DllImport(\"winspool.drv\", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool OpenPrinter(string name, out IntPtr h, ref PRINTER_DEFAULTS pd);");
-                sb.AppendLine("  [DllImport(\"winspool.drv\", SetLastError=true)] public static extern bool ClosePrinter(IntPtr h);");
-                sb.AppendLine("  [DllImport(\"winspool.drv\", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool AddForm(IntPtr h, uint level, ref FORM_INFO_1 form);");
-                sb.AppendLine("  [DllImport(\"winspool.drv\", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool DeleteForm(IntPtr h, string name);");
-                sb.AppendLine("  public static bool EnsureForm(string printer, string formName, int wUm, int hUm) {");
-                sb.AppendLine("    PRINTER_DEFAULTS pd = new PRINTER_DEFAULTS(); pd.DesiredAccess = 0x000F000C;");
-                sb.AppendLine("    IntPtr h; if (!OpenPrinter(printer, out h, ref pd)) return false;");
-                sb.AppendLine("    try {");
-                sb.AppendLine("      DeleteForm(h, formName);");
-                sb.AppendLine("      FORM_INFO_1 fi = new FORM_INFO_1(); fi.Flags = 0; fi.pName = formName;");
-                sb.AppendLine("      fi.Size = new SIZEL { cx = wUm, cy = hUm };");
-                sb.AppendLine("      fi.ImageableArea = new RECTL { left = 0, top = 0, right = wUm, bottom = hUm };");
-                sb.AppendLine("      return AddForm(h, 1, ref fi);");
-                sb.AppendLine("    } finally { ClosePrinter(h); }");
+                double cW = wMm;
+                string pl = (safePrinterName ?? "").ToLowerInvariant();
+                if ((pl.Contains("xp-80") || pl.Contains("xp80") || pl.Contains("k80") || pl.Contains("mayinnhiet")) && cW > 72.0) cW = 72.0;
+                int cWUm = (int)Math.Round(cW * 1000.0);
+                short cDmW = (short)Math.Round(cW * 10.0);
+                string cWStr = cW.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                sb.AppendLine("  if ([HadoFormHelper]::EnsureForm('" + safePrinterName + "', 'custom', " + cWUm + ", " + hMicrons + ")) {");
+                sb.AppendLine("    Write-Host ('-> Da cap nhat kho [custom] (" + cWStr + " x " + hStr + " mm)') -ForegroundColor Green");
                 sb.AppendLine("  }");
-                sb.AppendLine("}");
-                sb.AppendLine("'@ -ErrorAction Stop");
-                sb.AppendLine("      if ([HadoFormHelper]::EnsureForm('" + safePrinterName + "', '" + safePaperName + "', " + wMicrons + ", " + hMicrons + ")) {");
-                sb.AppendLine("        $chosen = '" + safePaperName + "'");
-                sb.AppendLine("        Write-Host ('-> Da tao thanh cong kho giay Windows: ' + $chosen) -ForegroundColor Green");
-                sb.AppendLine("      }");
-                sb.AppendLine("    } catch { Write-Host ('   Khong tao duoc Form: ' + $_.Exception.Message) -ForegroundColor Yellow }");
-                sb.AppendLine("  }");
+                sb.AppendLine("  # Always update printer default DEVMODE custom width/height so Chrome 'custom' & Foxit read exact mm!");
+                sb.AppendLine("  $dmRes = [HadoFormHelper]::SetCustomDevMode('" + safePrinterName + "', " + cDmW + ", " + dmH + ", 'custom')");
+                sb.AppendLine("  Write-Host ('-> Cap nhat DEVMODE custom (" + cWStr + " x " + hStr + " mm): ' + $dmRes) -ForegroundColor Cyan");
             }
             sb.AppendLine("  if ($chosen) {");
             sb.AppendLine("    try {");
             sb.AppendLine("      Set-PrintConfiguration -PrinterName '" + safePrinterName + "' -PaperSize $chosen -ErrorAction Stop");
             sb.AppendLine("      Write-Host ('-> Da dat kho giay mac dinh: ' + $chosen) -ForegroundColor Green");
             sb.AppendLine("    } catch {");
-            sb.AppendLine("      Write-Host ('-> Khong dat tu dong duoc kho ' + $chosen + ': ' + $_.Exception.Message) -ForegroundColor Yellow");
+            sb.AppendLine("      Write-Host ('   (Bo qua Set-PrintConfiguration: ' + $_.Exception.Message + ')') -ForegroundColor Yellow");
             sb.AppendLine("    }");
-            sb.AppendLine("  } else {");
-            sb.AppendLine("    Write-Host '-> Chua tim thay kho giay khop voi Laptop (" + safePaperName + " / " + wStr + "x" + hStr + " mm) trong driver PC.' -ForegroundColor Yellow");
-            sb.AppendLine("    Write-Host '   Hay bam nut [Mo Printing Preferences] hoac [Device Settings] de chon dung kho (vd: 74 x 105 mm (A7))!' -ForegroundColor Yellow");
             sb.AppendLine("  }");
+            sb.AppendLine("  Write-Host 'LUU Y CHO CHROME: Hay dong & mo lai Ctrl+P, chon kho giay \"custom\" (neu XP-80C hien custom) hoac bam Ctrl+Shift+P!' -ForegroundColor Yellow");
         }
 
         public static bool OpenPrinterPreferences(string printerName, out string message)

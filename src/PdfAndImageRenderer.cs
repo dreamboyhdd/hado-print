@@ -419,6 +419,62 @@ namespace HadoPrint
             }
         }
 
+        public static Bitmap TrimWhiteMargins(Bitmap src, int whiteThreshold, int padPx)
+        {
+            if (src == null) return null;
+            int w = src.Width;
+            int h = src.Height;
+            int minX = w, minY = h, maxX = -1, maxY = -1;
+
+            BitmapData data = src.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            try
+            {
+                int stride = data.Stride;
+                byte[] buf = new byte[Math.Abs(stride) * h];
+                Marshal.Copy(data.Scan0, buf, 0, buf.Length);
+                for (int y = 0; y < h; y++)
+                {
+                    int row = y * stride;
+                    for (int x = 0; x < w; x++)
+                    {
+                        int idx = row + x * 3;
+                        int lum = (int)(0.299 * buf[idx + 2] + 0.587 * buf[idx + 1] + 0.114 * buf[idx]);
+                        if (lum < whiteThreshold)
+                        {
+                            if (x < minX) minX = x;
+                            if (x > maxX) maxX = x;
+                            if (y < minY) minY = y;
+                            if (y > maxY) maxY = y;
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                src.UnlockBits(data);
+            }
+
+            if (maxX < minX || maxY < minY)
+            {
+                return new Bitmap(src);
+            }
+
+            int x0 = Math.Max(0, minX - padPx);
+            int y0 = Math.Max(0, minY - padPx);
+            int x1 = Math.Min(w - 1, maxX + padPx);
+            int y1 = Math.Min(h - 1, maxY + padPx);
+            int cw = Math.Max(1, x1 - x0 + 1);
+            int ch = Math.Max(1, y1 - y0 + 1);
+
+            Bitmap cropped = new Bitmap(cw, ch, PixelFormat.Format24bppRgb);
+            using (Graphics g = Graphics.FromImage(cropped))
+            {
+                g.Clear(Color.White);
+                g.DrawImage(src, new Rectangle(0, 0, cw, ch), new Rectangle(x0, y0, cw, ch), GraphicsUnit.Pixel);
+            }
+            return cropped;
+        }
+
         public static long CountDarkPixels(Bitmap bmp, int luminanceCutoff)
         {
             if (bmp == null) return 0;
@@ -453,38 +509,64 @@ namespace HadoPrint
 
         public static byte[] BuildEscPosRasterJob(List<Bitmap> pages, double paperWidthMm, bool autoCut, int feedLines, int threshold, bool useDithering)
         {
-            // Standard printable dot widths at 203 DPI: 80mm -> 576 dots (72mm), 58mm -> 384 dots (48mm)
+            // Standard exact hardware printable dot widths at 203 DPI (8 dots/mm):
+            // 80mm thermal head (XP-80C / POS-80) -> EXACTLY 576 dots (72.0 mm, 72 bytes/row)
+            // 58mm thermal head -> EXACTLY 384 dots (48.0 mm, 48 bytes/row)
             int targetWidthDots;
             if (paperWidthMm <= 62) targetWidthDots = 384;
-            else if (paperWidthMm >= 74 && paperWidthMm <= 84) targetWidthDots = 576;
-            else targetWidthDots = Math.Max(192, Math.Min(832, (int)Math.Round(((paperWidthMm - 6) / 25.4) * 203.0)));
-            // Align width to multiple of 8
+            else if (paperWidthMm >= 68 && paperWidthMm <= 86) targetWidthDots = 576;
+            else targetWidthDots = Math.Max(192, Math.Min(832, (int)Math.Round(((paperWidthMm - 8) / 25.4) * 203.0)));
+            // Align width strictly to multiple of 8
             targetWidthDots = (targetWidthDots / 8) * 8;
             if (targetWidthDots < 64) targetWidthDots = 384;
             int widthBytes = targetWidthDots / 8;
 
-            if (threshold < 40 || threshold > 235) threshold = 165;
-            if (feedLines < 0 || feedLines > 10) feedLines = 3;
+            // Higher threshold (185) preserves thin Vietnamese strokes, barcodes & QR codes crisply
+            if (threshold < 40 || threshold > 235) threshold = 185;
+            if (feedLines < 0) feedLines = 0;
+            if (feedLines > 10) feedLines = 10;
 
             using (MemoryStream ms = new MemoryStream())
             {
                 // ESC @ : Initialize printer
                 ms.WriteByte(0x1B);
                 ms.WriteByte(0x40);
+                // ESC a 0 : Left justification (clears any leftover center/right offset)
+                ms.WriteByte(0x1B);
+                ms.WriteByte(0x61);
+                ms.WriteByte(0x00);
+                // GS L 0 0 : Set left margin to 0 (prevents horizontal shift & right-edge wraparound!)
+                ms.WriteByte(0x1D);
+                ms.WriteByte(0x4C);
+                ms.WriteByte(0x00);
+                ms.WriteByte(0x00);
+                // GS W nL nH : Set exact print area width in dots
+                ms.WriteByte(0x1D);
+                ms.WriteByte(0x57);
+                ms.WriteByte((byte)(targetWidthDots & 0xFF));
+                ms.WriteByte((byte)((targetWidthDots >> 8) & 0xFF));
 
                 for (int p = 0; p < pages.Count; p++)
                 {
-                    Bitmap src = pages[p];
-                    if (src == null) continue;
-                    int targetH = Math.Max(1, (int)Math.Round((double)src.Height * targetWidthDots / Math.Max(1, src.Width)));
+                    Bitmap srcRaw = pages[p];
+                    if (srcRaw == null) continue;
+                    // Auto-trim dead outer white margins so labels & HTML templates fill the full 72mm head symmetrically!
+                    using (Bitmap src = TrimWhiteMargins(srcRaw, 238, 2))
+                    {
+                    // Render slightly inset (8px left+right safety margin) so borders never clip on XP-80C
+                    const int sidePad = 8;
+                    int drawW = Math.Max(64, targetWidthDots - sidePad * 2);
+                    int targetH = Math.Max(1, (int)Math.Round((double)src.Height * drawW / Math.Max(1, src.Width)));
 
                     using (Bitmap resized = new Bitmap(targetWidthDots, targetH, PixelFormat.Format24bppRgb))
                     {
                         using (Graphics g = Graphics.FromImage(resized))
                         {
                             g.Clear(Color.White);
-                            g.InterpolationMode = InterpolationMode.Bilinear;
-                            g.DrawImage(src, 0, 0, targetWidthDots, targetH);
+                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            g.SmoothingMode = SmoothingMode.HighQuality;
+                            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                            g.DrawImage(src, sidePad, 0, drawW, targetH);
                         }
 
                         if (useDithering)
@@ -500,8 +582,8 @@ namespace HadoPrint
                             byte[] rgb = new byte[Math.Abs(stride) * targetH];
                             Marshal.Copy(data.Scan0, rgb, 0, rgb.Length);
 
-                            // Band height 256 rows prevents overflowing small thermal printer buffers
-                            const int bandRows = 256;
+                            // Band height 128 rows keeps XP-80C USB buffer fast and overflow-free
+                            const int bandRows = 128;
                             for (int yStart = 0; yStart < targetH; yStart += bandRows)
                             {
                                 int h = Math.Min(bandRows, targetH - yStart);
@@ -542,17 +624,21 @@ namespace HadoPrint
                             resized.UnlockBits(data);
                         }
                     }
+                    }
 
                     if (p < pages.Count - 1)
                     {
-                        ms.WriteByte(0x1B); ms.WriteByte(0x64); ms.WriteByte((byte)Math.Max(1, feedLines));
+                        if (feedLines > 0) { ms.WriteByte(0x1B); ms.WriteByte(0x64); ms.WriteByte((byte)feedLines); }
                     }
                 }
 
-                // Feed paper past tear bar / cutter
-                ms.WriteByte(0x1B);
-                ms.WriteByte(0x64);
-                ms.WriteByte((byte)Math.Max(1, feedLines));
+                // Feed only requested lines past print head (0 = tightest possible top/bottom margin!)
+                if (feedLines > 0)
+                {
+                    ms.WriteByte(0x1B);
+                    ms.WriteByte(0x64);
+                    ms.WriteByte((byte)feedLines);
+                }
 
                 if (autoCut)
                 {

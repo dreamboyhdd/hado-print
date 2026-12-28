@@ -38,20 +38,39 @@ namespace HadoPrint
 
         public static void EnsureDefaultTemplates(ConfigStore store)
         {
-            string dir = GetTemplatesDir(store);
-            string[] existing = Directory.GetFiles(dir, "*.html");
-            if (existing.Length > 0) return;
+            WriteDefaultTemplates(store, false);
+        }
 
-            File.WriteAllText(Path.Combine(dir, "van-don-74x105-a7.html"), GetShippingLabelA7Template(), Encoding.UTF8);
-            File.WriteAllText(Path.Combine(dir, "hoa-don-80mm.html"), GetReceipt80mmTemplate(), Encoding.UTF8);
-            File.WriteAllText(Path.Combine(dir, "phieu-bep-80mm.html"), GetKitchenTicket80mmTemplate(), Encoding.UTF8);
-            File.WriteAllText(Path.Combine(dir, "tem-gia-50x30.html"), GetPriceTag50x30Template(), Encoding.UTF8);
+        public static int WriteDefaultTemplates(ConfigStore store, bool overwrite)
+        {
+            string dir = GetTemplatesDir(store);
+            int written = 0;
+            Dictionary<string, string> defaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            defaults["van-don-72x105.html"] = GetShippingLabelTemplate();
+            defaults["hoa-don-ban-hang.html"] = GetReceiptTemplate();
+            defaults["phieu-bep-order.html"] = GetKitchenTicketTemplate();
+            defaults["tem-gia-san-pham.html"] = GetPriceTagTemplate();
+            defaults["phieu-thu-cod.html"] = GetDeliverySlipTemplate();
+
+            foreach (KeyValuePair<string, string> kv in defaults)
+            {
+                string path = Path.Combine(dir, kv.Key);
+                if (overwrite || !File.Exists(path))
+                {
+                    File.WriteAllText(path, kv.Value, Encoding.UTF8);
+                    written++;
+                }
+            }
+            return written;
         }
 
         public static List<HtmlTemplateItem> ListTemplates(ConfigStore store)
         {
-            EnsureDefaultTemplates(store);
             string dir = GetTemplatesDir(store);
+            if (Directory.GetFiles(dir, "*.html").Length == 0)
+            {
+                WriteDefaultTemplates(store, false);
+            }
             List<HtmlTemplateItem> list = new List<HtmlTemplateItem>();
             string[] files = Directory.GetFiles(dir, "*.html");
             Array.Sort(files, StringComparer.OrdinalIgnoreCase);
@@ -72,10 +91,15 @@ namespace HadoPrint
         private static string PrettifyName(string fileName)
         {
             string n = Path.GetFileNameWithoutExtension(fileName);
-            if (n == "van-don-74x105-a7") return "Vận đơn 74 x 105 mm (A7 - XP-80C)";
-            if (n == "hoa-don-80mm") return "Hóa đơn bán hàng 80mm (K80)";
-            if (n == "phieu-bep-80mm") return "Phiếu bếp / Order 80mm";
-            if (n == "tem-gia-50x30") return "Tem giá sản phẩm 50 x 30 mm";
+            if (n == "van-don-72x105") return "Vận đơn giao hàng (Chuẩn 72×105)";
+            if (n == "hoa-don-ban-hang") return "Hóa đơn bán hàng (Mới - 72mm)";
+            if (n == "phieu-bep-order") return "Phiếu bếp / Order (Mới - 72mm)";
+            if (n == "tem-gia-san-pham") return "Tem giá & SKU (Mới - 72mm)";
+            if (n == "phieu-thu-cod") return "Phiếu giao nhận & Thu tiền (72×105)";
+            if (n == "van-don-74x105-a7") return "Vận đơn cũ (74×105 A7)";
+            if (n == "hoa-don-80mm") return "Hóa đơn cũ (80mm)";
+            if (n == "phieu-bep-80mm") return "Phiếu bếp cũ (80mm)";
+            if (n == "tem-gia-50x30") return "Tem giá cũ (50×30)";
             return n.Replace('-', ' ').Replace('_', ' ');
         }
 
@@ -124,23 +148,62 @@ namespace HadoPrint
 
         public static string WrapPreviewHtml(string html, double widthMm, double heightMm, bool isRoll)
         {
-            string wCss = widthMm.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "mm";
-            string hCss = (isRoll || heightMm <= 0) ? "auto" : (heightMm.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "mm");
-            string injectHead = "<meta charset=\"utf-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\">";
+            return WrapPreviewHtml(html, widthMm, heightMm, isRoll, true);
+        }
 
-            if (html.IndexOf("<html", StringComparison.OrdinalIgnoreCase) >= 0)
+        public static string WrapPreviewHtml(string html, double widthMm, double heightMm, bool isRoll, bool forScreenPreview)
+        {
+            double safeW = widthMm >= 10 ? widthMm : 72;
+            double safeH = (!isRoll && heightMm > 0) ? heightMm : 0;
+            string wCss = safeW.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "mm";
+            string hCss = safeH > 0 ? (safeH.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "mm") : "auto";
+            string injectMeta = "<meta charset=\"utf-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\">";
+
+            string clean = html ?? "";
+            if (clean.IndexOf("<html", StringComparison.OrdinalIgnoreCase) < 0)
             {
-                if (html.IndexOf("X-UA-Compatible", StringComparison.OrdinalIgnoreCase) < 0)
-                {
-                    int headIdx = html.IndexOf("<head>", StringComparison.OrdinalIgnoreCase);
-                    if (headIdx >= 0) return html.Insert(headIdx + 6, injectHead);
-                }
-                return html;
+                clean = "<!doctype html><html><head>" + injectMeta +
+                    "<style>body{margin:0;padding:2mm;background:#fff;color:#000;font-family:'Segoe UI',Arial,sans-serif;box-sizing:border-box;}</style>" +
+                    "</head><body>" + clean + "</body></html>";
+            }
+            else if (clean.IndexOf("X-UA-Compatible", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                int headIdx = clean.IndexOf("<head>", StringComparison.OrdinalIgnoreCase);
+                if (headIdx >= 0) clean = clean.Insert(headIdx + 6, injectMeta);
             }
 
-            return "<!doctype html><html><head>" + injectHead +
-                "<style>html,body{margin:0;padding:0;background:#fff;color:#000;font-family:'Segoe UI',Arial,sans-serif;} .page{width:" + wCss + ";min-height:" + hCss + ";box-sizing:border-box;padding:2mm;}</style>" +
-                "</head><body><div class=\"page\">" + html + "</div></body></html>";
+            // Always strip template's hardcoded @page rules (e.g. "80mm auto" or "74mm 105mm")
+            // so the user's configured custom paper size ALWAYS wins!
+            clean = Regex.Replace(clean, @"@page\s*\{[^}]*\}", "", RegexOptions.IgnoreCase);
+
+            string overrideStyle;
+            if (forScreenPreview)
+            {
+                // Pure-white 100%-width preview so the WinForms paper frame controls exact scale
+                // (never clips right edge on 125%/150% DPI or compact windows, and stays pure white if captured as fallback PNG!)
+                overrideStyle =
+                    "<style id=\"hado-preview-frame\">" +
+                    "html,body{margin:0!important;padding:0!important;background:#fff!important;color:#000!important;width:100%!important;max-width:100%!important;box-sizing:border-box!important;}" +
+                    "body{padding:2mm!important;}" +
+                    "</style>";
+            }
+            else
+            {
+                // When isRoll / auto-height, use a tall single-page canvas (420mm) so long receipts never split
+                // across 2 pages; PrintEngine trims dead white bottom space so the printer cuts right after content!
+                string pdfH = safeH > 0 ? hCss : "420mm";
+                overrideStyle =
+                    "<style id=\"hado-page-override\">" +
+                    "@page{size:" + wCss + " " + pdfH + "!important;margin:0!important;}" +
+                    "*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;}" +
+                    "html{margin:0!important;padding:0!important;background:#fff!important;width:" + wCss + "!important;}" +
+                    "body{width:" + wCss + "!important;max-width:" + wCss + "!important;margin:0!important;padding:1.5mm!important;background:#fff!important;color:#000!important;box-sizing:border-box!important;}" +
+                    "</style>";
+            }
+
+            int closeHead = clean.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
+            if (closeHead >= 0) return clean.Insert(closeHead, overrideStyle);
+            return overrideStyle + clean;
         }
 
         public static string FindHeadlessBrowserPath()
@@ -178,15 +241,7 @@ namespace HadoPrint
 
             try
             {
-                string wStr = widthMm.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
-                string hStr = (isRoll || heightMm <= 0) ? "200" : heightMm.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
-                string pageStyle = string.Format("<style>@page{{size:{0}mm {1}mm;margin:0;}}</style>", wStr, hStr);
-                string fullHtml = WrapPreviewHtml(html, widthMm, heightMm, isRoll);
-                if (fullHtml.IndexOf("@page", StringComparison.OrdinalIgnoreCase) < 0)
-                {
-                    int closeHead = fullHtml.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
-                    if (closeHead >= 0) fullHtml = fullHtml.Insert(closeHead, pageStyle);
-                }
+                string fullHtml = WrapPreviewHtml(html, widthMm, heightMm, isRoll, false);
 
                 File.WriteAllText(htmlPath, fullHtml, Encoding.UTF8);
                 string fileUrl = "file:///" + htmlPath.Replace('\\', '/');
@@ -231,20 +286,28 @@ namespace HadoPrint
         public static byte[] CaptureWebBrowserPng(WebBrowser wb, double widthMm)
         {
             if (wb == null || wb.Document == null || wb.Document.Body == null) return null;
-            int wPx = Math.Max(300, (int)Math.Round(widthMm / 25.4 * 96.0 * 1.5));
-            Rectangle scrollRect = wb.Document.Body.ScrollRectangle;
-            int hPx = Math.Max(150, Math.Min(2800, scrollRect.Height));
+            // Exact CSS pixel width matching widthMm at 96 DPI (NO Max with control width,
+            // which previously captured huge white space on the right and shrank the print to ~62%!).
+            double cssWidthPx = widthMm / 25.4 * 96.0;
+            int wPx = Math.Max(180, (int)Math.Round(cssWidthPx));
             Size oldSize = wb.Size;
             try
             {
-                wb.Size = new Size(Math.Max(wPx, oldSize.Width), hPx);
+                wb.Size = new Size(wPx, Math.Max(120, oldSize.Height));
                 Application.DoEvents();
-                using (Bitmap bmp = new Bitmap(wb.Width, hPx, PixelFormat.Format24bppRgb))
+                Rectangle scrollRect = wb.Document.Body.ScrollRectangle;
+                int hPx = Math.Max(120, Math.Min(3200, scrollRect.Height));
+                wb.Size = new Size(wPx, hPx);
+                Application.DoEvents();
+
+                using (Bitmap raw = new Bitmap(wPx, hPx, PixelFormat.Format24bppRgb))
                 {
-                    wb.DrawToBitmap(bmp, new Rectangle(0, 0, wb.Width, hPx));
+                    wb.DrawToBitmap(raw, new Rectangle(0, 0, wPx, hPx));
+                    // Trim dead white horizontal/bottom padding so the template fills the 72mm head symmetrically!
+                    using (Bitmap trimmed = PdfAndImageRenderer.TrimWhiteMargins(raw, 235, 6))
                     using (MemoryStream ms = new MemoryStream())
                     {
-                        bmp.Save(ms, ImageFormat.Png);
+                        trimmed.Save(ms, ImageFormat.Png);
                         return ms.ToArray();
                     }
                 }
@@ -255,91 +318,125 @@ namespace HadoPrint
             }
         }
 
-        private static string GetShippingLabelA7Template()
+        private static string GetShippingLabelTemplate()
         {
             return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" +
-                "@page { size: 74mm 105mm; margin: 0; }\r\n" +
                 "* { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }\r\n" +
-                "body { margin: 0; padding: 2.5mm; width: 74mm; color: #000; background: #fff; font-size: 9pt; }\r\n" +
-                ".box { border: 1.5px solid #000; }\r\n" +
-                ".row { border-bottom: 1px solid #000; padding: 2mm; }\r\n" +
-                ".row:last-child { border-bottom: none; }\r\n" +
-                ".hdr { display: flex; justify-content: space-between; align-items: center; font-weight: bold; }\r\n" +
-                ".brand { font-size: 13pt; }\r\n" +
-                ".lbl { font-size: 7pt; text-transform: uppercase; font-weight: bold; margin-bottom: 1mm; }\r\n" +
-                ".cod { font-size: 14pt; font-weight: bold; text-align: center; padding: 2.5mm 1mm; }\r\n" +
-                ".code { font-family: Consolas, monospace; font-size: 11pt; font-weight: bold; text-align: center; letter-spacing: 1px; }\r\n" +
+                "body { margin: 0; padding: 1.5mm; color: #000; background: #fff; font-size: 8.8pt; line-height: 1.3; }\r\n" +
+                ".card { border: 2px solid #000; }\r\n" +
+                ".hdr { display: flex; justify-content: space-between; align-items: center; padding: 2mm 2.5mm; border-bottom: 2px solid #000; }\r\n" +
+                ".brand { font-size: 14pt; font-weight: bold; letter-spacing: 0.5px; text-transform: uppercase; }\r\n" +
+                ".dt { font-size: 7.5pt; font-weight: 700; text-align: right; }\r\n" +
+                ".route { font-size: 15pt; font-weight: bold; text-align: center; padding: 1.8mm 2mm; border-bottom: 1.5px solid #000; letter-spacing: 0.8px; }\r\n" +
+                ".code { font-family: Consolas, monospace; font-size: 10.5pt; font-weight: 700; text-align: center; padding: 1.6mm; border-bottom: 1px dashed #000; letter-spacing: 1px; }\r\n" +
+                ".sec { padding: 2mm 2.5mm; border-bottom: 1px solid #000; }\r\n" +
+                ".lbl { font-size: 6.8pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 0.8mm; }\r\n" +
+                ".to-name { font-size: 11.5pt; font-weight: bold; }\r\n" +
+                ".to-phone { font-size: 10.5pt; font-weight: 800; margin: 0.5mm 0; }\r\n" +
+                ".cod { background: #000; color: #fff; text-align: center; padding: 2.5mm 2mm; font-size: 14pt; font-weight: bold; letter-spacing: 0.3px; }\r\n" +
+                ".ftr { display: flex; justify-content: space-between; padding: 1.8mm 2.5mm; font-size: 7.8pt; }\r\n" +
                 "</style></head><body>\r\n" +
-                "<div class=\"box\">\r\n" +
-                "  <div class=\"row hdr\"><span class=\"brand\">{{carrier}}</span><span>{{date}}</span></div>\r\n" +
-                "  <div class=\"row code\">{{order_id}}</div>\r\n" +
-                "  <div class=\"row\"><div class=\"lbl\">Từ (Người gửi):</div><b>{{shop_name}}</b><br>{{shop_phone}}</div>\r\n" +
-                "  <div class=\"row\"><div class=\"lbl\">Đến (Người nhận):</div><b style=\"font-size:10.5pt\">{{customer}}</b><br><b>{{phone}}</b><br>{{address}}</div>\r\n" +
-                "  <div class=\"row\"><div class=\"lbl\">Sản phẩm:</div>{{items}}</div>\r\n" +
-                "  <div class=\"row cod\">THU HỘ (COD): {{cod}}</div>\r\n" +
-                "  <div class=\"row\"><div class=\"lbl\">Ghi chú:</div>{{note}}</div>\r\n" +
+                "<div class=\"card\">\r\n" +
+                "  <div class=\"hdr\"><span class=\"brand\">{{carrier}}</span><span class=\"dt\">{{date}}</span></div>\r\n" +
+                "  <div class=\"route\">{{route_code}}</div>\r\n" +
+                "  <div class=\"code\">{{order_id}}</div>\r\n" +
+                "  <div class=\"sec\"><div class=\"lbl\">Từ (Người gửi)</div><b>{{shop_name}}</b> • {{shop_phone}}</div>\r\n" +
+                "  <div class=\"sec\"><div class=\"lbl\">Đến (Người nhận)</div><div class=\"to-name\">{{customer}}</div><div class=\"to-phone\">{{phone}}</div><div>{{address}}</div></div>\r\n" +
+                "  <div class=\"sec\"><div class=\"lbl\">Nội dung hàng</div><b>{{items}}</b></div>\r\n" +
+                "  <div class=\"cod\">THU HỘ: {{cod}}</div>\r\n" +
+                "  <div class=\"ftr\"><span><b>Lưu ý:</b> {{note}}</span></div>\r\n" +
                 "</div>\r\n</body></html>";
         }
 
-        private static string GetReceipt80mmTemplate()
+        private static string GetReceiptTemplate()
         {
             return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" +
-                "@page { size: 80mm auto; margin: 0; }\r\n" +
                 "* { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }\r\n" +
-                "body { margin: 0; padding: 3mm; width: 72mm; color: #000; background: #fff; font-size: 9pt; }\r\n" +
-                ".c { text-align: center; } .b { font-weight: bold; } .r { text-align: right; }\r\n" +
-                ".line { border-top: 1px dashed #000; margin: 2mm 0; }\r\n" +
-                "table { width: 100%; border-collapse: collapse; font-size: 8.8pt; }\r\n" +
-                "th { border-bottom: 1px solid #000; text-align: left; padding: 1mm 0; }\r\n" +
-                "td { padding: 1mm 0; vertical-align: top; }\r\n" +
-                ".tot { font-size: 11.5pt; font-weight: bold; display: flex; justify-content: space-between; }\r\n" +
+                "body { margin: 0; padding: 2mm; color: #000; background: #fff; font-size: 8.8pt; line-height: 1.32; }\r\n" +
+                ".c { text-align: center; } .r { text-align: right; } .b { font-weight: 700; }\r\n" +
+                ".shop { font-size: 14pt; font-weight: bold; letter-spacing: 0.4px; text-transform: uppercase; }\r\n" +
+                ".sub { font-size: 8pt; margin-top: 0.8mm; }\r\n" +
+                ".title { font-size: 11.5pt; font-weight: bold; border-top: 2px solid #000; border-bottom: 2px solid #000; padding: 1.5mm 0; margin: 2.5mm 0 2mm; letter-spacing: 0.6px; }\r\n" +
+                ".meta { font-size: 8pt; margin-bottom: 2mm; }\r\n" +
+                "table { width: 100%; border-collapse: collapse; font-size: 8.6pt; }\r\n" +
+                "th { border-top: 1px solid #000; border-bottom: 1.5px solid #000; padding: 1.2mm 0; text-align: left; font-weight: 800; }\r\n" +
+                "td { padding: 1.4mm 0; border-bottom: 1px dashed #000; vertical-align: top; }\r\n" +
+                ".tot { display: flex; justify-content: space-between; align-items: center; background: #000; color: #fff; padding: 2mm 2.5mm; margin-top: 2.5mm; font-size: 12.5pt; font-weight: bold; }\r\n" +
+                ".note { margin-top: 2.5mm; padding-top: 1.8mm; border-top: 1px dashed #000; text-align: center; font-size: 8pt; font-weight: 600; }\r\n" +
                 "</style></head><body>\r\n" +
-                "<div class=\"c b\" style=\"font-size:13pt\">{{shop_name}}</div>\r\n" +
-                "<div class=\"c\" style=\"font-size:8pt\">{{address}}<br>ĐT: {{phone}}</div>\r\n" +
-                "<div class=\"line\"></div>\r\n" +
-                "<div class=\"c b\" style=\"font-size:11pt\">HÓA ĐƠN BÁN HÀNG</div>\r\n" +
-                "<div style=\"font-size:8pt\">Mã đơn: <b>{{order_id}}</b> | {{date}}<br>Khách: {{customer}}</div>\r\n" +
-                "<div class=\"line\"></div>\r\n" +
-                "<table><thead><tr><th>Món</th><th class=\"c\">SL</th><th class=\"r\">Tiền</th></tr></thead>\r\n" +
+                "<div class=\"c shop\">{{shop_name}}</div>\r\n" +
+                "<div class=\"c sub\">{{address}}<br>ĐT: <b>{{shop_phone}}</b></div>\r\n" +
+                "<div class=\"c title\">HÓA ĐƠN BÁN HÀNG</div>\r\n" +
+                "<div class=\"meta\">Mã: <b>{{order_id}}</b> • {{date}}<br>Khách: <b>{{customer}}</b> ({{phone}})</div>\r\n" +
+                "<table><thead><tr><th>Sản phẩm</th><th class=\"c\" style=\"width:12mm\">SL</th><th class=\"r\" style=\"width:20mm\">Thành tiền</th></tr></thead>\r\n" +
                 "<tbody>\r\n" +
-                "<tr><td>Cà phê sữa đá</td><td class=\"c\">2</td><td class=\"r\">50.000</td></tr>\r\n" +
-                "<tr><td>Bánh mì ốp la</td><td class=\"c\">1</td><td class=\"r\">25.000</td></tr>\r\n" +
+                "<tr><td>{{items}}</td><td class=\"c\"><b>{{qty}}</b></td><td class=\"r\"><b>{{total}}</b></td></tr>\r\n" +
                 "</tbody></table>\r\n" +
-                "<div class=\"line\"></div>\r\n" +
-                "<div class=\"tot\"><span>TỔNG CỘNG:</span><span>{{total}}</span></div>\r\n" +
-                "<div class=\"line\"></div>\r\n" +
-                "<div class=\"c\" style=\"font-size:8pt;font-style:italic\">{{note}}</div>\r\n" +
+                "<div class=\"tot\"><span>TỔNG CỘNG</span><span>{{total}}</span></div>\r\n" +
+                "<div class=\"note\">{{note}}<br>Xin cảm ơn & hẹn gặp lại quý khách!</div>\r\n" +
                 "</body></html>";
         }
 
-        private static string GetKitchenTicket80mmTemplate()
+        private static string GetKitchenTicketTemplate()
         {
             return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" +
-                "@page { size: 80mm auto; margin: 0; }\r\n" +
-                "body { margin: 0; padding: 3mm; width: 72mm; font-family: 'Segoe UI', Arial, sans-serif; color: #000; }\r\n" +
-                ".t { font-size: 16pt; font-weight: bold; text-align: center; border: 2px solid #000; padding: 2mm; }\r\n" +
-                ".item { font-size: 12pt; font-weight: bold; padding: 2mm 0; border-bottom: 1px dashed #000; }\r\n" +
+                "* { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }\r\n" +
+                "body { margin: 0; padding: 2mm; color: #000; background: #fff; }\r\n" +
+                ".ban { background: #000; color: #fff; text-align: center; padding: 3mm 2mm; font-size: 22pt; font-weight: bold; letter-spacing: 1px; }\r\n" +
+                ".meta { text-align: center; font-size: 8.5pt; font-weight: 700; padding: 1.8mm 0; border-bottom: 2px solid #000; }\r\n" +
+                ".items { font-size: 13pt; font-weight: 800; line-height: 1.5; padding: 3mm 1mm; border-bottom: 1.5px dashed #000; }\r\n" +
+                ".note { margin-top: 2.5mm; border: 2px solid #000; padding: 2mm; font-size: 10.5pt; font-weight: 700; }\r\n" +
+                ".note-lbl { font-size: 7.5pt; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.8mm; }\r\n" +
                 "</style></head><body>\r\n" +
-                "<div class=\"t\">BÀN {{table}}</div>\r\n" +
-                "<div style=\"text-align:center;font-size:8.5pt;margin:1.5mm 0\">{{date}} • #{{order_id}}</div>\r\n" +
-                "<div class=\"item\">{{items}}</div>\r\n" +
-                "<div style=\"margin-top:2mm;font-size:10pt\"><b>Ghi chú:</b> {{note}}</div>\r\n" +
+                "<div class=\"ban\">BÀN {{table}}</div>\r\n" +
+                "<div class=\"meta\">ORDER #{{order_id}} • {{date}}</div>\r\n" +
+                "<div class=\"items\">{{items}}</div>\r\n" +
+                "<div class=\"note\"><div class=\"note-lbl\">Ghi chú bếp / pha chế</div>{{note}}</div>\r\n" +
                 "</body></html>";
         }
 
-        private static string GetPriceTag50x30Template()
+        private static string GetPriceTagTemplate()
         {
             return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" +
-                "@page { size: 50mm 30mm; margin: 0; }\r\n" +
-                "body { margin: 0; padding: 2mm; width: 50mm; height: 30mm; font-family: 'Segoe UI', Arial, sans-serif; text-align: center; box-sizing: border-box; }\r\n" +
-                ".n { font-size: 9pt; font-weight: bold; margin-bottom: 1mm; }\r\n" +
-                ".p { font-size: 15pt; font-weight: bold; border: 1.5px solid #000; padding: 1mm 0; margin: 1mm 0; }\r\n" +
-                ".s { font-family: Consolas, monospace; font-size: 8pt; }\r\n" +
+                "* { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; text-align: center; }\r\n" +
+                "body { margin: 0; padding: 2mm; color: #000; background: #fff; }\r\n" +
+                ".card { border: 2px solid #000; padding: 3mm 2mm; }\r\n" +
+                ".shop { font-size: 8pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; border-bottom: 1px dashed #000; padding-bottom: 1.2mm; margin-bottom: 2mm; }\r\n" +
+                ".name { font-size: 12pt; font-weight: bold; line-height: 1.25; margin-bottom: 2.5mm; }\r\n" +
+                ".price { background: #000; color: #fff; font-size: 20pt; font-weight: bold; padding: 2.5mm 1mm; letter-spacing: 0.4px; margin-bottom: 2.2mm; }\r\n" +
+                ".sku { font-family: Consolas, monospace; font-size: 9.5pt; font-weight: 700; letter-spacing: 0.8px; }\r\n" +
+                ".note { font-size: 8pt; margin-top: 1.5mm; font-weight: 600; }\r\n" +
                 "</style></head><body>\r\n" +
-                "<div class=\"n\">{{product_name}}</div>\r\n" +
-                "<div class=\"p\">{{price}}</div>\r\n" +
-                "<div class=\"s\">SKU: {{sku}}</div>\r\n" +
-                "</body></html>";
+                "<div class=\"card\">\r\n" +
+                "  <div class=\"shop\">{{shop_name}}</div>\r\n" +
+                "  <div class=\"name\">{{product_name}}</div>\r\n" +
+                "  <div class=\"price\">{{price}}</div>\r\n" +
+                "  <div class=\"sku\">SKU: {{sku}}</div>\r\n" +
+                "  <div class=\"note\">{{note}}</div>\r\n" +
+                "</div>\r\n</body></html>";
+        }
+
+        private static string GetDeliverySlipTemplate()
+        {
+            return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" +
+                "* { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }\r\n" +
+                "body { margin: 0; padding: 1.8mm; color: #000; background: #fff; font-size: 8.8pt; line-height: 1.32; }\r\n" +
+                ".box { border: 2px solid #000; }\r\n" +
+                ".top { background: #000; color: #fff; text-align: center; padding: 2mm; font-size: 11.5pt; font-weight: bold; letter-spacing: 0.6px; }\r\n" +
+                ".row { padding: 2mm 2.5mm; border-bottom: 1px solid #000; }\r\n" +
+                ".lbl { font-size: 6.8pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 0.6mm; }\r\n" +
+                ".amt { text-align: center; font-size: 15pt; font-weight: bold; padding: 2.2mm; border-bottom: 1.5px solid #000; }\r\n" +
+                ".sigs { display: flex; justify-content: space-between; text-align: center; font-size: 7.8pt; font-weight: 700; padding: 2mm 3mm 9mm; }\r\n" +
+                "</style></head><body>\r\n" +
+                "<div class=\"box\">\r\n" +
+                "  <div class=\"top\">PHIẾU GIAO NHẬN & THU TIỀN</div>\r\n" +
+                "  <div class=\"row\"><b>{{shop_name}}</b> • ĐT: {{shop_phone}}<br>Mã đơn: <b>{{order_id}}</b> | {{date}}</div>\r\n" +
+                "  <div class=\"row\"><div class=\"lbl\">Khách hàng</div><b style=\"font-size:10.5pt\">{{customer}}</b> — <b>{{phone}}</b><br>{{address}}</div>\r\n" +
+                "  <div class=\"row\"><div class=\"lbl\">Hàng hóa</div><b>{{items}}</b></div>\r\n" +
+                "  <div class=\"amt\">CẦN THU: {{cod}}</div>\r\n" +
+                "  <div class=\"row\" style=\"font-size:8pt\"><b>Ghi chú:</b> {{note}}</div>\r\n" +
+                "  <div class=\"sigs\"><span>Người giao<br>(Ký, ghi rõ tên)</span><span>Người nhận<br>(Ký, xác nhận)</span></div>\r\n" +
+                "</div>\r\n</body></html>";
         }
     }
 }

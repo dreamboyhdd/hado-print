@@ -560,6 +560,22 @@ namespace HadoPrint
                 if (pages.Count == 0)
                     throw new Exception("Không có trang nào để in.");
 
+                // For continuous roll / auto-length templates, trim dead white margins on each page
+                // so BOTH ESC/POS and Windows GDI cut right after the actual template content!
+                if (opts.IsContinuousRoll || opts.PaperHeightMm <= 10)
+                {
+                    for (int pi = 0; pi < pages.Count; pi++)
+                    {
+                        Bitmap rawPg = pages[pi];
+                        Bitmap tight = PdfAndImageRenderer.TrimWhiteMargins(rawPg, 238, 2);
+                        if (tight != null && tight != rawPg)
+                        {
+                            pages[pi] = tight;
+                            try { rawPg.Dispose(); } catch { }
+                        }
+                    }
+                }
+
                 long darkPx = 0;
                 foreach (Bitmap bp in pages) darkPx += PdfAndImageRenderer.CountDarkPixels(bp, 220);
                 if (darkPx == 0)
@@ -573,12 +589,14 @@ namespace HadoPrint
                 if (opts.UseEscPosRaster)
                 {
                     modeLabel = "ESC/POS Raster";
+                    int thr = opts.Threshold >= 165 ? opts.Threshold : 185;
+                    int feed = Math.Max(0, Math.Min(10, opts.FeedLinesAfterPrint));
                     byte[] escPosBytes = PdfAndImageRenderer.BuildEscPosRasterJob(
                         pages,
                         opts.PaperWidthMm > 15 ? opts.PaperWidthMm : 80,
                         opts.AutoCut,
-                        3,
-                        opts.Threshold >= 40 ? opts.Threshold : 165,
+                        feed,
+                        thr,
                         opts.UseDithering);
                     int copies = opts.Copies > 0 ? opts.Copies : 1;
                     for (int c = 0; c < copies; c++)
@@ -593,15 +611,9 @@ namespace HadoPrint
                 {
                     modeLabel = "Windows GDI";
                     PrintBitmaps(printer, job.DocumentName, pages, opts, token);
-
-                    // Only send an extra manual cut job if user explicitly enabled it.
-                    // Most Xprinter/Rongta Windows drivers already cut automatically at end of pd.Print().
-                    if (opts.AutoCut)
-                    {
-                        string ignored;
-                        byte[] cutCmd = new byte[] { 0x1B, 0x64, 0x03, 0x1D, 0x56, 0x42, 0x00 };
-                        WinSpoolHelper.SendRawBytes(printer, job.DocumentName + " (Cut)", cutCmd, out ignored);
-                    }
+                    // Do NOT send a separate RAW "(Cut)" command after pd.Print()!
+                    // Xprinter XP-80C / Rongta Windows drivers already cut automatically once per page;
+                    // sending an extra RAW cut job causes a DOUBLE CUT with a blank strip in between.
                 }
 
                 job.StatusMessage = string.Format("Hoàn tất ({0} | {1}x{2}px | {3:N0} px mực)", modeLabel, pages[0].Width, pages[0].Height, darkPx);
@@ -756,8 +768,18 @@ namespace HadoPrint
                     heightHundredths = Math.Min(3000, MmToHundredthsInch(opts.PaperHeightMm));
                 }
 
-                PaperSize customSize = new PaperSize("HadoPrintCustom", widthHundredths, heightHundredths);
-                pd.DefaultPageSettings.PaperSize = customSize;
+                // Prefer a REAL registered PaperSize from the printer driver instead of inventing
+                // an unregistered "HadoPrintCustom" size (unregistered custom sizes cause XP-80C GDI
+                // drivers to wrap the right edge back to the left edge!).
+                PaperSize chosenPaper = FindBestDriverPaperSize(pd.PrinterSettings, widthHundredths, heightHundredths, opts.IsContinuousRoll);
+                if (chosenPaper != null)
+                {
+                    pd.DefaultPageSettings.PaperSize = chosenPaper;
+                }
+                else
+                {
+                    pd.DefaultPageSettings.PaperSize = new PaperSize("HadoPrintCustom", widthHundredths, heightHundredths);
+                }
                 bool isLandscape = string.Equals(opts.OrientationMode, "landscape", StringComparison.OrdinalIgnoreCase) || opts.Landscape;
                 pd.DefaultPageSettings.Landscape = isLandscape;
                 pd.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
@@ -765,14 +787,9 @@ namespace HadoPrint
 
                 pd.QueryPageSettings += delegate(object s, QueryPageSettingsEventArgs qe)
                 {
-                    if (pageIndex < sequence.Count && (opts.IsContinuousRoll || opts.PaperHeightMm <= 10 || opts.ChoosePaperByPdfSize))
+                    if (chosenPaper != null)
                     {
-                        Bitmap cur = sequence[pageIndex];
-                        double ratio = (double)cur.Height / Math.Max(1, cur.Width);
-                        double autoHeightMm = (opts.PaperWidthMm > 15 ? opts.PaperWidthMm : 80) * ratio + Math.Max(6, opts.MarginMm * 2);
-                        if (autoHeightMm < 25) autoHeightMm = 25;
-                        if (autoHeightMm > 760) autoHeightMm = 760;
-                        qe.PageSettings.PaperSize = new PaperSize("HadoPrintPage", widthHundredths, MmToHundredthsInch(autoHeightMm));
+                        qe.PageSettings.PaperSize = chosenPaper;
                     }
                 };
 
@@ -791,20 +808,36 @@ namespace HadoPrint
                     g.SmoothingMode = SmoothingMode.None;
                     g.PixelOffsetMode = PixelOffsetMode.Default;
 
+                    // On thermal drivers, PrintableArea already excludes hardware margins,
+                    // and XP-80C's head is strictly 72.1mm (283 hundredths) for 80mm / 48mm (189) for 58mm.
                     RectangleF area = e.PageSettings.PrintableArea;
                     if (area.Width < 20 || area.Height < 20) area = e.Graphics.VisibleClipBounds;
                     if (area.Width < 20 || area.Height < 20)
                         area = new RectangleF(0, 0, Math.Max(100, e.PageBounds.Width), Math.Max(100, e.PageBounds.Height));
 
-                    float targetW = Math.Min(area.Width, widthHundredths);
+                    float maxHardwareW = area.Width;
+                    if (opts.PaperWidthMm <= 62) maxHardwareW = Math.Min(maxHardwareW, MmToHundredthsInch(48.0));
+                    else if (opts.PaperWidthMm >= 68 && opts.PaperWidthMm <= 86) maxHardwareW = Math.Min(maxHardwareW, MmToHundredthsInch(71.5));
+
+                    float targetW = Math.Min(maxHardwareW, widthHundredths);
                     float margin = MmToHundredthsInch(Math.Max(0, opts.MarginMm));
                     float usableW = Math.Max(20, targetW - margin * 2);
                     float usableH = Math.Max(20, area.Height - margin * 2);
 
+                    // Compute target height capped by label aspect ratio so continuous/210mm drivers don't push content off-top
+                    if (opts.IsContinuousRoll || opts.PaperHeightMm <= 10)
+                    {
+                        float maxByRatio = (usableW * ((float)bmp.Height / Math.Max(1, bmp.Width))) + margin * 2;
+                        usableH = Math.Min(usableH, Math.Max(usableW * 0.4f, maxByRatio));
+                    }
+                    else
+                    {
+                        usableH = Math.Min(usableH, Math.Max(20, MmToHundredthsInch(opts.PaperHeightMm) - margin * 2));
+                    }
+
                     string scaleMode = (opts.ScaleMode ?? (opts.FitToPage ? "fit" : "none")).ToLowerInvariant();
                     float dpiRef = opts.Dpi >= 150 ? opts.Dpi : 203f;
                     float actualW = (bmp.Width / dpiRef) * 100f;
-                    float actualH = (bmp.Height / dpiRef) * 100f;
 
                     float scale;
                     if (scaleMode == "custom")
@@ -827,20 +860,23 @@ namespace HadoPrint
                         scale = Math.Min(usableW / Math.Max(1, bmp.Width), usableH / Math.Max(1, bmp.Height));
                     }
 
-                    float dw = bmp.Width * scale;
-                    float dh = bmp.Height * scale;
+                    float dw = Math.Min(maxHardwareW, bmp.Width * scale);
+                    float dh = bmp.Height * (dw / Math.Max(1, bmp.Width));
                     float dx = margin;
                     float dy = margin;
 
                     if (opts.AutoCenter)
                     {
-                        dx = margin + Math.Max(0, (usableW - dw) / 2f);
-                        if (!opts.IsContinuousRoll && opts.PaperHeightMm > 10 && opts.PaperHeightMm <= 220 && area.Height <= 950)
-                        {
-                            dy = margin + Math.Max(0, (usableH - dh) / 2f);
-                        }
+                        dx = Math.Max(0, (maxHardwareW - dw) / 2f);
                     }
 
+                    // Ensure we NEVER draw past maxHardwareW (stops right-to-left circular wraparound on XP-80C!)
+                    if (dx + dw > maxHardwareW)
+                    {
+                        dw = Math.Max(10, maxHardwareW - dx);
+                    }
+
+                    // Draw using standard 1/100 inch Display units — matching PrintableArea coordinates
                     RectangleF srcRect = new RectangleF(0, 0, bmp.Width, bmp.Height);
                     RectangleF dstRect = new RectangleF(dx, dy, dw, dh);
                     g.DrawImage(bmp, dstRect, srcRect, GraphicsUnit.Pixel);
@@ -850,6 +886,35 @@ namespace HadoPrint
                 };
 
                 pd.Print();
+            }
+        }
+
+        private static PaperSize FindBestDriverPaperSize(PrinterSettings ps, int targetW, int targetH, bool isRoll)
+        {
+            try
+            {
+                if (ps == null || ps.PaperSizes == null || ps.PaperSizes.Count == 0) return null;
+                PaperSize best = null;
+                int bestScore = int.MaxValue;
+                foreach (PaperSize p in ps.PaperSizes)
+                {
+                    if (p.Width <= 0 || p.Height <= 0) continue;
+                    int dw = Math.Abs(p.Width - targetW);
+                    // Prefer sizes whose width fits the requested paper closely, and height >= targetH
+                    int dh = isRoll ? (p.Height >= targetH ? p.Height : (targetH - p.Height) * 5) : Math.Abs(p.Height - targetH);
+                    int score = dw * 4 + dh;
+                    if (p.Width <= targetW + 25 && score < bestScore)
+                    {
+                        bestScore = score;
+                        best = p;
+                    }
+                }
+                if (best != null) return best;
+                return ps.DefaultPageSettings != null ? ps.DefaultPageSettings.PaperSize : null;
+            }
+            catch
+            {
+                return null;
             }
         }
 
@@ -917,6 +982,7 @@ namespace HadoPrint
             o.Grayscale = src.Grayscale;
             o.AutoCut = src.AutoCut;
             o.UseEscPosRaster = src.UseEscPosRaster;
+            o.FeedLinesAfterPrint = src.FeedLinesAfterPrint;
             o.TextFontSize = src.TextFontSize;
             o.TextBold = src.TextBold;
             o.TextAlign = src.TextAlign;
