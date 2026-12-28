@@ -31,6 +31,7 @@ namespace HadoPrint
         public string LastError { get; private set; }
 
         public event Action<string> LogMessage;
+        public event Action ConfigChanged;
 
         public LanServer(AppConfig config, PrintEngine engine)
         {
@@ -365,6 +366,106 @@ namespace HadoPrint
                     return;
                 }
 
+                if (method == "GET" && path == "/api/paper-profiles")
+                {
+                    PaperProfilesPayload pl = new PaperProfilesPayload();
+                    pl.Profiles = _config.PaperProfiles ?? new List<PaperProfileDto>();
+                    pl.ActiveProfileName = _config.ActivePaperProfileName ?? "";
+                    WriteJsonOk(stream, pl, "OK");
+                    return;
+                }
+
+                if (method == "POST" && path == "/api/paper-profiles/save")
+                {
+                    Dictionary<string, object> dict = JsonHelper.Deserialize<Dictionary<string, object>>(body);
+                    string profJson = (dict != null && dict.ContainsKey("Profile") && dict["Profile"] != null) ? JsonHelper.Serialize(dict["Profile"]) : "";
+                    PaperProfileDto prof = JsonHelper.Deserialize<PaperProfileDto>(profJson);
+                    bool setActive = GetBool(dict, "SetActive");
+                    bool applyWindows = GetBool(dict, "ApplyToWindowsPrinter");
+
+                    if (prof == null || string.IsNullOrEmpty((prof.Name ?? "").Trim()))
+                    {
+                        WriteJsonError(stream, 400, "Bad Request", "Thiếu tên khổ in.");
+                        return;
+                    }
+                    prof.Name = prof.Name.Trim();
+                    if (prof.WidthMm < 20 || prof.WidthMm > 350)
+                    {
+                        WriteJsonError(stream, 400, "Bad Request", "Chiều rộng khổ in phải từ 20 đến 350 mm.");
+                        return;
+                    }
+                    if (!prof.IsContinuousRoll && (prof.HeightMm < 15 || prof.HeightMm > 600))
+                    {
+                        WriteJsonError(stream, 400, "Bad Request", "Chiều dài khổ in phải từ 15 đến 600 mm (hoặc chọn giấy cuộn).");
+                        return;
+                    }
+                    prof.UpdatedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                    if (string.IsNullOrEmpty(prof.SavedBy)) prof.SavedBy = remoteIp;
+
+                    if (_config.PaperProfiles == null) _config.PaperProfiles = new List<PaperProfileDto>();
+                    int foundIdx = -1;
+                    for (int i = 0; i < _config.PaperProfiles.Count; i++)
+                    {
+                        if (string.Equals(_config.PaperProfiles[i].Name, prof.Name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            foundIdx = i;
+                            break;
+                        }
+                    }
+                    if (foundIdx >= 0) _config.PaperProfiles[foundIdx] = prof;
+                    else _config.PaperProfiles.Add(prof);
+
+                    if (setActive)
+                    {
+                        _config.ActivePaperProfileName = prof.Name;
+                        _config.LastPaperPresetId = "custom";
+                        _config.CustomWidthMm = prof.WidthMm;
+                        _config.CustomHeightMm = prof.IsContinuousRoll ? 0 : prof.HeightMm;
+                    }
+
+                    Action cfgEv = ConfigChanged;
+                    if (cfgEv != null) { try { cfgEv(); } catch { } }
+
+                    string msg = "Đã lưu khổ in '" + prof.Name + "' trên Máy chủ (Laptop).";
+                    if (applyWindows && !string.IsNullOrEmpty(_config.SelectedPrinter) && !prof.IsContinuousRoll)
+                    {
+                        string winMsg;
+                        SystemSetup.SyncPcPrinterPaperSize(_config.SelectedPrinter, prof.Name, prof.WidthMm, prof.HeightMm, out winMsg);
+                        msg += " " + winMsg;
+                    }
+
+                    Log("Đồng bộ khổ in '" + prof.Name + "' (" + prof.WidthMm + "×" + (prof.IsContinuousRoll ? "cuộn" : prof.HeightMm.ToString()) + " mm) từ " + remoteIp);
+
+                    PaperProfilesPayload pl = new PaperProfilesPayload();
+                    pl.Profiles = _config.PaperProfiles;
+                    pl.ActiveProfileName = _config.ActivePaperProfileName;
+                    WriteJsonOk(stream, pl, msg);
+                    return;
+                }
+
+                if (method == "POST" && path == "/api/paper-profiles/delete")
+                {
+                    Dictionary<string, object> dict = JsonHelper.Deserialize<Dictionary<string, object>>(body);
+                    string name = GetString(dict, "Name");
+                    if (_config.PaperProfiles != null && !string.IsNullOrEmpty(name))
+                    {
+                        for (int i = _config.PaperProfiles.Count - 1; i >= 0; i--)
+                        {
+                            if (string.Equals(_config.PaperProfiles[i].Name, name, StringComparison.OrdinalIgnoreCase))
+                                _config.PaperProfiles.RemoveAt(i);
+                        }
+                        if (string.Equals(_config.ActivePaperProfileName, name, StringComparison.OrdinalIgnoreCase))
+                            _config.ActivePaperProfileName = _config.PaperProfiles.Count > 0 ? _config.PaperProfiles[0].Name : "";
+                        Action cfgEv = ConfigChanged;
+                        if (cfgEv != null) { try { cfgEv(); } catch { } }
+                    }
+                    PaperProfilesPayload pl = new PaperProfilesPayload();
+                    pl.Profiles = _config.PaperProfiles ?? new List<PaperProfileDto>();
+                    pl.ActiveProfileName = _config.ActivePaperProfileName ?? "";
+                    WriteJsonOk(stream, pl, "Đã xóa khổ in '" + name + "' trên Máy chủ.");
+                    return;
+                }
+
                 WriteJsonError(stream, 404, "Not Found", "Không tìm thấy đường dẫn API: " + path);
             }
             catch (Exception ex)
@@ -394,6 +495,8 @@ namespace HadoPrint
             st.QueueCount = _engine.GetQueueCount();
             st.HistoryCount = _engine.GetHistoryCount();
             st.ServerTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+            st.PaperProfiles = _config.PaperProfiles ?? new List<PaperProfileDto>();
+            st.ActivePaperProfileName = _config.ActivePaperProfileName ?? "";
             return st;
         }
 
@@ -490,10 +593,15 @@ namespace HadoPrint
                 string text = "";
                 try { text = Encoding.UTF8.GetString(data); }
                 catch { text = Encoding.Default.GetString(data); }
-                text = text.TrimEnd('\0', '\f');
-                string docName = "Văn bản Ctrl+P (TCP " + _config.RawTcpPort + ")";
-                _engine.EnqueueTextJob(docName, text, opts, "TCP 9100 / Ctrl+P", remoteIp);
-                Log("Phát hiện text thuần (Generic/Text Only) qua TCP " + _config.RawTcpPort + " từ " + remoteIp + " -> định dạng lại & tự cắt.");
+                string cleaned = text.Trim('\0', '\f', '\r', '\n', ' ', '\t');
+                if (cleaned.Length == 0)
+                {
+                    Log("Bỏ qua gói TCP " + _config.RawTcpPort + " rỗng/form-feed (" + data.Length + " B) từ " + remoteIp + " (tránh in giấy trắng).");
+                    return;
+                }
+                string docName = "Văn bản Ctrl+P (" + data.Length + " B)";
+                _engine.EnqueueTextJob(docName, text.TrimEnd('\0', '\f'), opts, "TCP 9100 / Ctrl+P", remoteIp);
+                Log("Phát hiện text thuần (" + data.Length + " B) qua TCP " + _config.RawTcpPort + " từ " + remoteIp + " -> định dạng lại.");
                 return;
             }
 
@@ -527,7 +635,7 @@ namespace HadoPrint
                 headAscii.Contains("GAP ") || headAscii.Contains("CLS\r") || headAscii.Contains("CLS\n"))
                 return ".bin";
 
-            int sampleLen = Math.Min(data.Length, 4096);
+            int sampleLen = Math.Min(data.Length, 512 * 1024);
             int controlCount = 0;
             for (int i = 0; i < sampleLen; i++)
             {

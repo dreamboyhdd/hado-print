@@ -7,7 +7,7 @@ namespace HadoPrint
     public static class AppMeta
     {
         public const string AppName = "Hado Print";
-        public const string AppVersion = "1.0.2";
+        public const string AppVersion = "1.0.3";
         public const string GitHubRepo = "dreamboyhdd/hado-print";
     }
 
@@ -68,6 +68,39 @@ namespace HadoPrint
         }
     }
 
+    public class PaperProfileDto
+    {
+        public string Name { get; set; }
+        public double WidthMm { get; set; }
+        public double HeightMm { get; set; }
+        public bool IsContinuousRoll { get; set; }
+        public string UpdatedAt { get; set; }
+        public string SavedBy { get; set; }
+
+        public PaperProfileDto()
+        {
+            Name = "";
+            WidthMm = 74;
+            HeightMm = 105;
+            IsContinuousRoll = false;
+            UpdatedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+            SavedBy = "";
+        }
+
+        public override string ToString()
+        {
+            if (IsContinuousRoll || HeightMm <= 0)
+                return string.Format("{0} ({1:0.#} mm - cuộn)", Name, WidthMm);
+            return string.Format("{0} ({1:0.#} × {2:0.#} mm)", Name, WidthMm, HeightMm);
+        }
+    }
+
+    public class PaperProfilesPayload
+    {
+        public List<PaperProfileDto> Profiles { get; set; }
+        public string ActiveProfileName { get; set; }
+    }
+
     public class PrintOptions
     {
         public string PrinterName { get; set; }
@@ -85,6 +118,17 @@ namespace HadoPrint
         public int Threshold { get; set; } // 0-255
         public int PageFrom { get; set; } // 1-based, 0 = all
         public int PageTo { get; set; }   // 1-based, 0 = all
+        public string PageRangeSpec { get; set; } // e.g. "1,3-5,8" (overrides PageFrom/PageTo when non-empty)
+        public string PageSubset { get; set; } // "all", "odd", "even"
+        public bool ReversePages { get; set; }
+        public bool Collate { get; set; } // true = 1,2,3 then 1,2,3
+        public string ScaleMode { get; set; } // "fit", "none", "reduce", "custom"
+        public int CustomScalePercent { get; set; } // 10..400
+        public bool AutoCenter { get; set; }
+        public bool AutoRotate { get; set; }
+        public string OrientationMode { get; set; } // "auto", "portrait", "landscape"
+        public bool ChoosePaperByPdfSize { get; set; }
+        public bool Grayscale { get; set; }
         public bool AutoCut { get; set; } // Extra ESC/POS cut command (disabled by default to avoid double-cut with Windows driver)
         public bool UseEscPosRaster { get; set; } // Send GS v 0 raster directly (fixes blank pages on receipt printers)
         public float TextFontSize { get; set; }
@@ -110,6 +154,17 @@ namespace HadoPrint
             Threshold = 150;
             PageFrom = 0;
             PageTo = 0;
+            PageRangeSpec = "";
+            PageSubset = "all";
+            ReversePages = false;
+            Collate = true;
+            ScaleMode = "fit";
+            CustomScalePercent = 100;
+            AutoCenter = true;
+            AutoRotate = false;
+            OrientationMode = "auto";
+            ChoosePaperByPdfSize = false;
+            Grayscale = false;
             AutoCut = false;
             UseEscPosRaster = false;
             TextFontSize = 10f;
@@ -136,6 +191,9 @@ namespace HadoPrint
         public string StatusLevel { get; set; } // ok, busy, warn, error
         public int ActiveJobs { get; set; }
         public bool IsThermalGuess { get; set; }
+        public string DefaultPaperName { get; set; }
+        public double DefaultPaperWidthMm { get; set; }
+        public double DefaultPaperHeightMm { get; set; }
     }
 
     public class PrintJobDto
@@ -179,6 +237,8 @@ namespace HadoPrint
         public int QueueCount { get; set; }
         public int HistoryCount { get; set; }
         public string ServerTime { get; set; }
+        public List<PaperProfileDto> PaperProfiles { get; set; }
+        public string ActivePaperProfileName { get; set; }
     }
 
     public class DiscoveryResponseDto
@@ -231,6 +291,12 @@ namespace HadoPrint
         public bool AutoCheckUpdate { get; set; }
         public bool AutoDownloadUpdate { get; set; }
         public string GitHubRepo { get; set; }
+        public List<PaperProfileDto> PaperProfiles { get; set; }
+        public string ActivePaperProfileName { get; set; }
+        public bool SyncPaperSaveToServer { get; set; }
+        public bool SyncPaperApplyLaptopPrinter { get; set; }
+        public bool SyncPaperSaveToClient { get; set; }
+        public bool SyncPaperApplyPcPrinter { get; set; }
 
         public AppConfig()
         {
@@ -263,6 +329,13 @@ namespace HadoPrint
             AutoCheckUpdate = true;
             AutoDownloadUpdate = true;
             GitHubRepo = AppMeta.GitHubRepo;
+            PaperProfiles = new List<PaperProfileDto>();
+            PaperProfiles.Add(new PaperProfileDto() { Name = "74 x 105 mm (A7)", WidthMm = 74, HeightMm = 105, IsContinuousRoll = false, SavedBy = "Mặc định" });
+            ActivePaperProfileName = "74 x 105 mm (A7)";
+            SyncPaperSaveToServer = true;
+            SyncPaperApplyLaptopPrinter = true;
+            SyncPaperSaveToClient = true;
+            SyncPaperApplyPcPrinter = true;
         }
     }
 }

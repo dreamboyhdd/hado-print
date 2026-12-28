@@ -1,35 +1,25 @@
 # Hado Print
 
-Phần mềm Windows `.exe` độc lập (~160 KB, **không cần cài đặt**) giúp điều khiển **máy in nhiệt hóa đơn / tem nhãn** (Xprinter, Rongta, Gprinter, HPRT, TSC...) đang cắm USB trên **Laptop (Wi-Fi)** từ **PC (dây mạng LAN)** — có **tự động cập nhật từ GitHub Releases**.
+Phần mềm Windows `.exe` độc lập (~250 KB, **không cần cài đặt**) giúp điều khiển **máy in nhiệt hóa đơn / tem nhãn** (Xprinter XP-80C, Rongta, Gprinter, HPRT, TSC...) đang cắm USB trên **Laptop (Wi-Fi)** từ **PC (dây mạng LAN)** — có **tự động cập nhật từ GitHub Releases** (không bị lỗi giới hạn API 403).
 
 ## Tính năng chính
 - **1 tệp `HadoPrint.exe` duy nhất** cho cả 2 máy:
   - **MÁY CHỦ (Laptop cắm máy in USB)**: HTTP LAN (`9105`), RAW TCP (`9100`), UDP auto-discovery (`9106`), tùy chọn mã PIN, chạy ngầm khay hệ thống & tự khởi động cùng Windows.
-  - **MÁY TRẠM (PC dùng dây mạng)**: tự tìm Laptop trong mạng LAN, gửi file / văn bản / theo dõi hàng đợi / hủy lệnh / lịch sử & in lại.
-- **In PDF / Ảnh / TXT / PRN** trực tiếp với xem trước bản in (render PDF bằng `Windows.Data.Pdf` gốc của Windows 10/11), preset khổ nhiệt (`80mm`, `58mm`, `100×150`, `75×100`, `50×30`, `40×30`, `35×22`, `A5`, `A4`), lọc đen trắng / dithering, chỉnh độ đậm & **tự động cắt giấy ESC/POS**.
-- **In `Ctrl+P` từ PC đúng định dạng & tự cắt giấy** (3 cách):
-  1. **Thư mục tự động in (`HadoPrint_AutoIn`)**: `Ctrl+P` → `Microsoft Print to PDF` → lưu vào thư mục → tự gửi in đúng trang gốc & tự cắt (không cần driver hãng trên PC).
-  2. **Chia sẻ máy in Windows (SMB)**.
-  3. **RAW TCP 9100** (tự hiển thị driver Laptop, kiểm tra trùng khớp driver trên PC, cảnh báo `Generic / Text Only`; server tự nhận diện PDF / ảnh / text thuần / ESC/POS / TSPL / ZPL).
-- **Tự động cập nhật từ GitHub Releases (không cần installer, không cần copy lại giữa 2 máy)**:
-  - Tự động kiểm tra khi mở (và mỗi 6 giờ), tự tải `HadoPrint.exe` mới kèm kiểm tra tệp PE (`MZ`) và mã **SHA-256**.
-  - **Đóng & mở lại là tự lên phiên bản mới** (hoặc bấm nút **Cập nhật & khởi động lại ngay**). Toàn bộ cấu hình, IP, mã PIN và lịch sử trong `HadoPrint_Data\` được giữ nguyên.
+  - **MÁY TRẠM (PC dùng dây mạng)**: tự tìm Laptop trong mạng LAN, in trực tiếp, theo dõi hàng đợi / hủy lệnh / lịch sử chi tiết & in lại.
+- **Tab `In tệp (PDF / Ảnh)` chuyên nghiệp kiểu hộp thoại in Foxit**:
+  - Xem trước tờ giấy trắng có bóng đổ + thông số `Zoom`, `Tài liệu`, `Khổ giấy`, thanh trượt chuyển trang.
+  - Phạm vi in (`Tất cả`, `Trang hiện tại`, `Chọn trang 1,3-5,8`, `Trang lẻ/chẵn`, `In ngược`).
+  - Xử lý tỷ lệ (`None/100%`, `Fit`, `Reduce`, `Tùy chỉnh %`), `Auto-Rotate`, `Auto-Center`, `Collate`, `Grayscale`, `B&W/Dither`, `Độ đậm`.
+  - Hỗ trợ chế độ **ESC/POS Raster (`GS v 0`)** khắc phục triệt để lỗi in giấy trắng trên máy in hóa đơn 58/80mm & tránh cắt giấy 2 lần.
+- **Tab `In nhanh Template (HTML)`**:
+  - Trình soạn thảo HTML/CSS nền tối + tự quét biến `{{ten_bien}}` thành bảng nhập nhanh + xem trước trực tiếp.
+  - Kèm sẵn 4 mẫu: *Vận đơn 74×105 mm (A7)*, *Hóa đơn 80mm*, *Phiếu bếp 80mm*, *Tem giá 50×30 mm*.
+- **Thiết lập & Đồng bộ khổ in tùy chỉnh** (ví dụ **`74 x 105 mm (A7)`**):
+  - Linh hoạt chọn nơi lưu & áp dụng (**Laptop / máy in Laptop / PC / máy in PC**).
+  - Tự tạo Print Server Form Windows thật qua Win32 `AddFormW` và gán mặc định qua `Set-PrintConfiguration` (sửa lỗi Foxit/Chrome hiện khổ dài `2.8 × 11.7 inch`).
+- **In `Ctrl+P` từ PC** (khuyên dùng **Máy in mạng TCP 9100 `MayInNhiet_LAN`** với đúng driver giống Laptop; tự lọc bỏ gói TCP rỗng/`\f` gây `0 B` & in giấy trắng).
+- **Tự động cập nhật từ GitHub Releases** qua HTTP 302 redirect (không dính giới hạn API 403) kèm kiểm tra PE (`MZ`) và **SHA-256**. Đóng & mở lại là tự lên phiên bản mới, giữ nguyên dữ liệu trong `HadoPrint_Data\`.
 
 ## Tải xuống
-Tải bản mới nhất tại mục **[Releases](https://github.com/dreamboyhdd/hado-print/releases)** → chọn **`HadoPrint.exe`**.
-
-> Xem hướng dẫn sử dụng chi tiết tại [HUONG_DAN.md](HUONG_DAN.md).
-
-## Tự biên dịch & phát hành bản mới (GitHub Actions)
-- Biên dịch cục bộ (không cần cài Visual Studio, dùng `csc.exe` có sẵn trên Windows):
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File build.ps1 -Version "1.0.0"
-  ```
-- Phát hành phiên bản mới (tự build & đăng Release lên GitHub để cả Laptop & PC tự cập nhật):
-  ```bash
-  git add .
-  git commit -m "Cap nhat tinh nang ..."
-  git tag v1.0.1
-  git push origin main --tags
-  ```
-  GitHub Actions (`.github/workflows/release.yml`) sẽ tự động biên dịch `dist/HadoPrint.exe`, tạo `SHA256SUMS.txt` và đăng Release `v1.0.1`.
+Tải **`HadoPrint.exe`** mới nhất tại **[Releases](https://github.com/dreamboyhdd/hado-print/releases)**.
+Xem hướng dẫn chi tiết tại [HUONG_DAN.md](HUONG_DAN.md).

@@ -189,6 +189,11 @@ namespace HadoPrint
 
         public static Bitmap ApplyRotateAndThermalFilter(Bitmap source, int rotateDegrees, bool convertToMono, bool useDithering, int threshold)
         {
+            return ApplyRotateAndThermalFilter(source, rotateDegrees, false, convertToMono, useDithering, threshold);
+        }
+
+        public static Bitmap ApplyRotateAndThermalFilter(Bitmap source, int rotateDegrees, bool grayscaleOnly, bool convertToMono, bool useDithering, int threshold)
+        {
             Bitmap working = new Bitmap(source.Width, source.Height, PixelFormat.Format24bppRgb);
             using (Graphics g = Graphics.FromImage(working))
             {
@@ -201,6 +206,12 @@ namespace HadoPrint
             else if (rot == 180) working.RotateFlip(RotateFlipType.Rotate180FlipNone);
             else if (rot == 270) working.RotateFlip(RotateFlipType.Rotate270FlipNone);
 
+            if (grayscaleOnly && !convertToMono)
+            {
+                ApplyGrayscaleInPlace(working);
+                return working;
+            }
+
             if (!convertToMono) return working;
 
             if (threshold < 10) threshold = 10;
@@ -208,6 +219,36 @@ namespace HadoPrint
 
             ApplyMonochromeInPlace(working, useDithering, threshold);
             return working;
+        }
+
+        private static void ApplyGrayscaleInPlace(Bitmap bmp)
+        {
+            Rectangle rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
+            BitmapData data = bmp.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format24bppRgb);
+            try
+            {
+                int stride = data.Stride;
+                int totalBytes = Math.Abs(stride) * bmp.Height;
+                byte[] buffer = new byte[totalBytes];
+                Marshal.Copy(data.Scan0, buffer, 0, totalBytes);
+                for (int y = 0; y < bmp.Height; y++)
+                {
+                    int row = y * stride;
+                    for (int x = 0; x < bmp.Width; x++)
+                    {
+                        int idx = row + x * 3;
+                        byte gray = (byte)(0.299 * buffer[idx + 2] + 0.587 * buffer[idx + 1] + 0.114 * buffer[idx]);
+                        buffer[idx] = gray;
+                        buffer[idx + 1] = gray;
+                        buffer[idx + 2] = gray;
+                    }
+                }
+                Marshal.Copy(buffer, 0, data.Scan0, totalBytes);
+            }
+            finally
+            {
+                bmp.UnlockBits(data);
+            }
         }
 
         private static void ApplyMonochromeInPlace(Bitmap bmp, bool dither, int threshold)

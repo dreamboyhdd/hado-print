@@ -187,6 +187,28 @@ namespace HadoPrint
             return SendRequest<PrintJobDto>("POST", "/api/printer/test", payload, 15000, out message);
         }
 
+        public PaperProfilesPayload GetPaperProfiles()
+        {
+            string msg;
+            return SendRequest<PaperProfilesPayload>("GET", "/api/paper-profiles", null, 5000, out msg);
+        }
+
+        public PaperProfilesPayload SavePaperProfile(PaperProfileDto profile, bool setActive, bool applyToLaptopPrinter, out string message)
+        {
+            Dictionary<string, object> payload = new Dictionary<string, object>();
+            payload["Profile"] = profile;
+            payload["SetActive"] = setActive;
+            payload["ApplyToWindowsPrinter"] = applyToLaptopPrinter;
+            return SendRequest<PaperProfilesPayload>("POST", "/api/paper-profiles/save", payload, 35000, out message);
+        }
+
+        public PaperProfilesPayload DeletePaperProfile(string name, out string message)
+        {
+            Dictionary<string, object> payload = new Dictionary<string, object>();
+            payload["Name"] = name;
+            return SendRequest<PaperProfilesPayload>("POST", "/api/paper-profiles/delete", payload, 8000, out message);
+        }
+
         public static List<DiscoveryResponseDto> DiscoverServers(int discoveryPort, int timeoutMs)
         {
             List<DiscoveryResponseDto> found = new List<DiscoveryResponseDto>();

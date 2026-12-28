@@ -272,6 +272,21 @@ namespace HadoPrint
                         Marshal.FreeHGlobal(buffer);
                     }
                 }
+
+                // Read default paper size reported by the driver (for syncing PC Ctrl+P printer)
+                try
+                {
+                    PrinterSettings ps = new PrinterSettings();
+                    ps.PrinterName = printerName;
+                    if (ps.IsValid && ps.DefaultPageSettings != null && ps.DefaultPageSettings.PaperSize != null)
+                    {
+                        PaperSize pz = ps.DefaultPageSettings.PaperSize;
+                        dto.DefaultPaperName = pz.PaperName ?? "";
+                        dto.DefaultPaperWidthMm = Math.Round(pz.Width / 100.0 * 25.4, 1);
+                        dto.DefaultPaperHeightMm = Math.Round(pz.Height / 100.0 * 25.4, 1);
+                    }
+                }
+                catch { }
             }
             catch (Exception ex)
             {

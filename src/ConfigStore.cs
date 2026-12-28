@@ -97,6 +97,15 @@ namespace HadoPrint
                             if (cfg.MaxHistoryItems <= 0) cfg.MaxHistoryItems = 200;
                             if (cfg.DefaultDpi <= 0) cfg.DefaultDpi = 203;
                             if (cfg.DefaultThreshold <= 0 || cfg.DefaultThreshold > 255) cfg.DefaultThreshold = 150;
+                            if (cfg.PaperProfiles == null) cfg.PaperProfiles = new List<PaperProfileDto>();
+                            if (cfg.PaperProfiles.Count == 0)
+                            {
+                                cfg.PaperProfiles.Add(new PaperProfileDto() { Name = "74 x 105 mm (A7)", WidthMm = 74, HeightMm = 105, IsContinuousRoll = false, SavedBy = "Mặc định" });
+                            }
+                            if (string.IsNullOrEmpty(cfg.ActivePaperProfileName))
+                            {
+                                cfg.ActivePaperProfileName = cfg.PaperProfiles[0].Name;
+                            }
                             // Upgrade v1 config: disable extra manual cut that caused double-cut with thermal drivers
                             if (text.IndexOf("\"ConfigVersion\"", StringComparison.OrdinalIgnoreCase) < 0 || cfg.ConfigVersion < 2)
                             {
