@@ -36,6 +36,12 @@ namespace HadoPrint
             return dir;
         }
 
+        private static readonly string[] LegacyBuiltInTemplates = new string[]
+        {
+            "van-don-74x105-a7.html", "hoa-don-80mm.html", "phieu-bep-80mm.html", "tem-gia-50x30.html",
+            "van-don-72x105.html", "hoa-don-ban-hang.html", "phieu-bep-order.html", "tem-gia-san-pham.html", "phieu-thu-cod.html"
+        };
+
         public static void EnsureDefaultTemplates(ConfigStore store)
         {
             WriteDefaultTemplates(store, false);
@@ -44,13 +50,27 @@ namespace HadoPrint
         public static int WriteDefaultTemplates(ConfigStore store, bool overwrite)
         {
             string dir = GetTemplatesDir(store);
+            if (overwrite)
+            {
+                foreach (string oldName in LegacyBuiltInTemplates)
+                {
+                    string oldPath = Path.Combine(dir, oldName);
+                    try { if (File.Exists(oldPath)) File.Delete(oldPath); } catch { }
+                }
+            }
+
             int written = 0;
             Dictionary<string, string> defaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            defaults["van-don-72x105.html"] = GetShippingLabelTemplate();
-            defaults["hoa-don-ban-hang.html"] = GetReceiptTemplate();
-            defaults["phieu-bep-order.html"] = GetKitchenTicketTemplate();
-            defaults["tem-gia-san-pham.html"] = GetPriceTagTemplate();
-            defaults["phieu-thu-cod.html"] = GetDeliverySlipTemplate();
+            defaults["01-van-don-chuyen-phat.html"] = GetTemplate01Shipping();
+            defaults["02-hoa-don-ban-le.html"] = GetTemplate02RetailReceipt();
+            defaults["03-hoa-don-cafe-tra-sua.html"] = GetTemplate03CafeReceipt();
+            defaults["04-phieu-bep-order.html"] = GetTemplate04KitchenOrder();
+            defaults["05-phieu-giao-hang-cod.html"] = GetTemplate05DeliveryCod();
+            defaults["06-tem-tra-sua-ly.html"] = GetTemplate06CupSticker();
+            defaults["07-tem-gia-san-pham.html"] = GetTemplate07PriceTag();
+            defaults["08-phieu-tam-tinh.html"] = GetTemplate08PreBill();
+            defaults["09-phieu-hen-bao-hanh.html"] = GetTemplate09WarrantySlip();
+            defaults["10-phieu-thu-chi.html"] = GetTemplate10PaymentReceipt();
 
             foreach (KeyValuePair<string, string> kv in defaults)
             {
@@ -91,15 +111,16 @@ namespace HadoPrint
         private static string PrettifyName(string fileName)
         {
             string n = Path.GetFileNameWithoutExtension(fileName);
-            if (n == "van-don-72x105") return "Vận đơn giao hàng (Chuẩn 72×105)";
-            if (n == "hoa-don-ban-hang") return "Hóa đơn bán hàng (Mới - 72mm)";
-            if (n == "phieu-bep-order") return "Phiếu bếp / Order (Mới - 72mm)";
-            if (n == "tem-gia-san-pham") return "Tem giá & SKU (Mới - 72mm)";
-            if (n == "phieu-thu-cod") return "Phiếu giao nhận & Thu tiền (72×105)";
-            if (n == "van-don-74x105-a7") return "Vận đơn cũ (74×105 A7)";
-            if (n == "hoa-don-80mm") return "Hóa đơn cũ (80mm)";
-            if (n == "phieu-bep-80mm") return "Phiếu bếp cũ (80mm)";
-            if (n == "tem-gia-50x30") return "Tem giá cũ (50×30)";
+            if (n == "01-van-don-chuyen-phat") return "01. Vận đơn Giao hàng (SPX / GHN)";
+            if (n == "02-hoa-don-ban-le") return "02. Hóa đơn Bán lẻ / Shop";
+            if (n == "03-hoa-don-cafe-tra-sua") return "03. Hóa đơn Cà phê / Trà sữa";
+            if (n == "04-phieu-bep-order") return "04. Phiếu Bếp / Pha chế";
+            if (n == "05-phieu-giao-hang-cod") return "05. Phiếu Giao nhận & Thu COD";
+            if (n == "06-tem-tra-sua-ly") return "06. Tem dán Ly Trà sữa / Cà phê";
+            if (n == "07-tem-gia-san-pham") return "07. Tem Giá & Mã SKU";
+            if (n == "08-phieu-tam-tinh") return "08. Phiếu Tạm tính (Nhà hàng)";
+            if (n == "09-phieu-hen-bao-hanh") return "09. Phiếu Tiếp nhận / Bảo hành";
+            if (n == "10-phieu-thu-chi") return "10. Biên lai Thu tiền / Đặt cọc";
             return n.Replace('-', ' ').Replace('_', ' ');
         }
 
@@ -318,124 +339,201 @@ namespace HadoPrint
             }
         }
 
-        private static string GetShippingLabelTemplate()
+        private const string BaseCss =
+            "* { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }\r\n" +
+            "body { margin: 0; padding: 1.5mm; color: #000; background: #fff; font-size: 8.6pt; line-height: 1.35; }\r\n" +
+            ".c { text-align: center; } .r { text-align: right; } .b { font-weight: 600; }\r\n" +
+            ".hr { border-top: 1px dashed #000; margin: 2mm 0; }\r\n" +
+            ".hrs { border-top: 1px solid #000; margin: 2mm 0; }\r\n" +
+            ".lbl { font-size: 6.8pt; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.6mm; }\r\n" +
+            ".mono { font-family: Consolas, monospace; letter-spacing: 0.6px; }\r\n";
+
+        private static string GetTemplate01Shipping()
         {
-            return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" +
-                "* { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }\r\n" +
-                "body { margin: 0; padding: 1.5mm; color: #000; background: #fff; font-size: 8.8pt; line-height: 1.3; }\r\n" +
-                ".card { border: 2px solid #000; }\r\n" +
-                ".hdr { display: flex; justify-content: space-between; align-items: center; padding: 2mm 2.5mm; border-bottom: 2px solid #000; }\r\n" +
-                ".brand { font-size: 14pt; font-weight: bold; letter-spacing: 0.5px; text-transform: uppercase; }\r\n" +
-                ".dt { font-size: 7.5pt; font-weight: 700; text-align: right; }\r\n" +
-                ".route { font-size: 15pt; font-weight: bold; text-align: center; padding: 1.8mm 2mm; border-bottom: 1.5px solid #000; letter-spacing: 0.8px; }\r\n" +
-                ".code { font-family: Consolas, monospace; font-size: 10.5pt; font-weight: 700; text-align: center; padding: 1.6mm; border-bottom: 1px dashed #000; letter-spacing: 1px; }\r\n" +
-                ".sec { padding: 2mm 2.5mm; border-bottom: 1px solid #000; }\r\n" +
-                ".lbl { font-size: 6.8pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 0.8mm; }\r\n" +
-                ".to-name { font-size: 11.5pt; font-weight: bold; }\r\n" +
-                ".to-phone { font-size: 10.5pt; font-weight: 800; margin: 0.5mm 0; }\r\n" +
-                ".cod { background: #000; color: #fff; text-align: center; padding: 2.5mm 2mm; font-size: 14pt; font-weight: bold; letter-spacing: 0.3px; }\r\n" +
-                ".ftr { display: flex; justify-content: space-between; padding: 1.8mm 2.5mm; font-size: 7.8pt; }\r\n" +
+            return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" + BaseCss +
+                ".frame { border: 1px solid #000; }\r\n" +
+                ".row { padding: 1.8mm 2.2mm; border-bottom: 1px solid #000; }\r\n" +
+                ".row:last-child { border-bottom: none; }\r\n" +
+                ".hdr { display: flex; justify-content: space-between; align-items: baseline; }\r\n" +
+                ".brand { font-size: 12.5pt; font-weight: 700; letter-spacing: 0.4px; }\r\n" +
+                ".route { font-size: 13pt; font-weight: 700; text-align: center; letter-spacing: 0.8px; padding: 1.5mm 2mm; border-bottom: 1px solid #000; }\r\n" +
+                ".cod { border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 2mm; text-align: center; font-size: 12pt; font-weight: 700; }\r\n" +
                 "</style></head><body>\r\n" +
-                "<div class=\"card\">\r\n" +
-                "  <div class=\"hdr\"><span class=\"brand\">{{carrier}}</span><span class=\"dt\">{{date}}</span></div>\r\n" +
+                "<div class=\"frame\">\r\n" +
+                "  <div class=\"row hdr\"><span class=\"brand\">{{carrier}}</span><span style=\"font-size:7.5pt\">{{date}}</span></div>\r\n" +
                 "  <div class=\"route\">{{route_code}}</div>\r\n" +
-                "  <div class=\"code\">{{order_id}}</div>\r\n" +
-                "  <div class=\"sec\"><div class=\"lbl\">Từ (Người gửi)</div><b>{{shop_name}}</b> • {{shop_phone}}</div>\r\n" +
-                "  <div class=\"sec\"><div class=\"lbl\">Đến (Người nhận)</div><div class=\"to-name\">{{customer}}</div><div class=\"to-phone\">{{phone}}</div><div>{{address}}</div></div>\r\n" +
-                "  <div class=\"sec\"><div class=\"lbl\">Nội dung hàng</div><b>{{items}}</b></div>\r\n" +
-                "  <div class=\"cod\">THU HỘ: {{cod}}</div>\r\n" +
-                "  <div class=\"ftr\"><span><b>Lưu ý:</b> {{note}}</span></div>\r\n" +
+                "  <div class=\"row c mono\" style=\"font-size:9.8pt;border-bottom:1px dashed #000\">{{order_id}}</div>\r\n" +
+                "  <div class=\"row\"><div class=\"lbl\">Từ (Người gửi)</div><span class=\"b\">{{shop_name}}</span> • {{shop_phone}}</div>\r\n" +
+                "  <div class=\"row\"><div class=\"lbl\">Đến (Người nhận)</div><div class=\"b\" style=\"font-size:10.2pt\">{{customer}}</div><div>{{phone}}</div><div>{{address}}</div></div>\r\n" +
+                "  <div class=\"row\"><div class=\"lbl\">Nội dung hàng</div>{{items}}</div>\r\n" +
+                "  <div class=\"cod\">THU HỘ (COD): {{cod}}</div>\r\n" +
+                "  <div class=\"row\" style=\"font-size:7.8pt\"><span class=\"b\">Ghi chú:</span> {{note}}</div>\r\n" +
                 "</div>\r\n</body></html>";
         }
 
-        private static string GetReceiptTemplate()
+        private static string GetTemplate02RetailReceipt()
         {
-            return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" +
-                "* { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }\r\n" +
-                "body { margin: 0; padding: 2mm; color: #000; background: #fff; font-size: 8.8pt; line-height: 1.32; }\r\n" +
-                ".c { text-align: center; } .r { text-align: right; } .b { font-weight: 700; }\r\n" +
-                ".shop { font-size: 14pt; font-weight: bold; letter-spacing: 0.4px; text-transform: uppercase; }\r\n" +
-                ".sub { font-size: 8pt; margin-top: 0.8mm; }\r\n" +
-                ".title { font-size: 11.5pt; font-weight: bold; border-top: 2px solid #000; border-bottom: 2px solid #000; padding: 1.5mm 0; margin: 2.5mm 0 2mm; letter-spacing: 0.6px; }\r\n" +
-                ".meta { font-size: 8pt; margin-bottom: 2mm; }\r\n" +
-                "table { width: 100%; border-collapse: collapse; font-size: 8.6pt; }\r\n" +
-                "th { border-top: 1px solid #000; border-bottom: 1.5px solid #000; padding: 1.2mm 0; text-align: left; font-weight: 800; }\r\n" +
-                "td { padding: 1.4mm 0; border-bottom: 1px dashed #000; vertical-align: top; }\r\n" +
-                ".tot { display: flex; justify-content: space-between; align-items: center; background: #000; color: #fff; padding: 2mm 2.5mm; margin-top: 2.5mm; font-size: 12.5pt; font-weight: bold; }\r\n" +
-                ".note { margin-top: 2.5mm; padding-top: 1.8mm; border-top: 1px dashed #000; text-align: center; font-size: 8pt; font-weight: 600; }\r\n" +
+            return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" + BaseCss +
+                ".shop { font-size: 12pt; font-weight: 700; letter-spacing: 0.4px; }\r\n" +
+                ".title { font-size: 10.5pt; font-weight: 600; letter-spacing: 0.8px; padding: 1.4mm 0; border-top: 1px solid #000; border-bottom: 1px solid #000; margin: 2mm 0; }\r\n" +
+                "table { width: 100%; border-collapse: collapse; font-size: 8.4pt; }\r\n" +
+                "th { border-bottom: 1px solid #000; padding: 1.2mm 0; text-align: left; font-weight: 600; }\r\n" +
+                "td { padding: 1.3mm 0; border-bottom: 1px dashed #000; vertical-align: top; }\r\n" +
+                ".tot { display: flex; justify-content: space-between; font-size: 11pt; font-weight: 700; padding: 1.8mm 0; border-bottom: 1px solid #000; }\r\n" +
                 "</style></head><body>\r\n" +
                 "<div class=\"c shop\">{{shop_name}}</div>\r\n" +
-                "<div class=\"c sub\">{{address}}<br>ĐT: <b>{{shop_phone}}</b></div>\r\n" +
+                "<div class=\"c\" style=\"font-size:7.8pt\">{{address}}<br>ĐT: {{shop_phone}}</div>\r\n" +
                 "<div class=\"c title\">HÓA ĐƠN BÁN HÀNG</div>\r\n" +
-                "<div class=\"meta\">Mã: <b>{{order_id}}</b> • {{date}}<br>Khách: <b>{{customer}}</b> ({{phone}})</div>\r\n" +
-                "<table><thead><tr><th>Sản phẩm</th><th class=\"c\" style=\"width:12mm\">SL</th><th class=\"r\" style=\"width:20mm\">Thành tiền</th></tr></thead>\r\n" +
-                "<tbody>\r\n" +
-                "<tr><td>{{items}}</td><td class=\"c\"><b>{{qty}}</b></td><td class=\"r\"><b>{{total}}</b></td></tr>\r\n" +
-                "</tbody></table>\r\n" +
-                "<div class=\"tot\"><span>TỔNG CỘNG</span><span>{{total}}</span></div>\r\n" +
-                "<div class=\"note\">{{note}}<br>Xin cảm ơn & hẹn gặp lại quý khách!</div>\r\n" +
+                "<div style=\"font-size:8pt\">Số: <span class=\"mono b\">{{order_id}}</span><br>Ngày: {{date}} • TN: {{cashier}}<br>Khách: {{customer}} ({{phone}})</div>\r\n" +
+                "<div class=\"hrs\"></div>\r\n" +
+                "<table><thead><tr><th>Sản phẩm</th><th class=\"c\" style=\"width:10mm\">SL</th><th class=\"r\" style=\"width:19mm\">Thành tiền</th></tr></thead>\r\n" +
+                "<tbody><tr><td>{{items}}</td><td class=\"c\">{{qty}}</td><td class=\"r\">{{total}}</td></tr></tbody></table>\r\n" +
+                "<div style=\"display:flex;justify-content:space-between;font-size:8.2pt;padding:1.2mm 0\"><span>Giảm giá:</span><span>{{discount}}</span></div>\r\n" +
+                "<div class=\"tot\"><span>TỔNG THANH TOÁN</span><span>{{total}}</span></div>\r\n" +
+                "<div class=\"c\" style=\"font-size:7.8pt;margin-top:2mm\">{{note}}<br>Cảm ơn quý khách &amp; hẹn gặp lại!</div>\r\n" +
                 "</body></html>";
         }
 
-        private static string GetKitchenTicketTemplate()
+        private static string GetTemplate03CafeReceipt()
         {
-            return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" +
-                "* { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }\r\n" +
-                "body { margin: 0; padding: 2mm; color: #000; background: #fff; }\r\n" +
-                ".ban { background: #000; color: #fff; text-align: center; padding: 3mm 2mm; font-size: 22pt; font-weight: bold; letter-spacing: 1px; }\r\n" +
-                ".meta { text-align: center; font-size: 8.5pt; font-weight: 700; padding: 1.8mm 0; border-bottom: 2px solid #000; }\r\n" +
-                ".items { font-size: 13pt; font-weight: 800; line-height: 1.5; padding: 3mm 1mm; border-bottom: 1.5px dashed #000; }\r\n" +
-                ".note { margin-top: 2.5mm; border: 2px solid #000; padding: 2mm; font-size: 10.5pt; font-weight: 700; }\r\n" +
-                ".note-lbl { font-size: 7.5pt; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.8mm; }\r\n" +
+            return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" + BaseCss +
+                ".shop { font-size: 12pt; font-weight: 700; }\r\n" +
+                ".ticket { border: 1px solid #000; padding: 1.5mm; margin: 2mm 0; display: flex; justify-content: space-between; align-items: center; }\r\n" +
+                ".tot { display: flex; justify-content: space-between; font-size: 11pt; font-weight: 700; border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 1.8mm 0; margin: 2mm 0; }\r\n" +
+                "</style></head><body>\r\n" +
+                "<div class=\"c shop\">{{shop_name}}</div>\r\n" +
+                "<div class=\"c\" style=\"font-size:7.8pt\">{{address}} • {{shop_phone}}</div>\r\n" +
+                "<div class=\"ticket\"><span>Bàn / Số: <b style=\"font-size:11pt\">{{table}}</b></span><span class=\"mono\" style=\"font-size:8pt\">#{{order_id}}</span></div>\r\n" +
+                "<div style=\"font-size:7.8pt;margin-bottom:1.5mm\">{{date}} • Thu ngân: {{cashier}}</div>\r\n" +
+                "<div class=\"hr\"></div>\r\n" +
+                "<div style=\"font-size:9pt;padding:1mm 0\">{{items}}</div>\r\n" +
+                "<div style=\"font-size:8pt;padding:1mm 0\">Ghi chú: {{note}}</div>\r\n" +
+                "<div class=\"tot\"><span>TỔNG CỘNG ({{qty}} món)</span><span>{{total}}</span></div>\r\n" +
+                "<div class=\"c\" style=\"font-size:7.8pt\">Chúc quý khách ngon miệng!</div>\r\n" +
+                "</body></html>";
+        }
+
+        private static string GetTemplate04KitchenOrder()
+        {
+            return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" + BaseCss +
+                ".ban { border: 1px solid #000; text-align: center; padding: 2.2mm; font-size: 16pt; font-weight: 700; letter-spacing: 0.8px; }\r\n" +
+                ".meta { text-align: center; font-size: 8.2pt; padding: 1.6mm 0; border-bottom: 1px solid #000; }\r\n" +
+                ".items { font-size: 11pt; line-height: 1.5; padding: 2.5mm 0.5mm; border-bottom: 1px dashed #000; }\r\n" +
+                ".note { margin-top: 2mm; border: 1px solid #000; padding: 1.8mm; font-size: 9.5pt; }\r\n" +
                 "</style></head><body>\r\n" +
                 "<div class=\"ban\">BÀN {{table}}</div>\r\n" +
-                "<div class=\"meta\">ORDER #{{order_id}} • {{date}}</div>\r\n" +
+                "<div class=\"meta\">Phiếu #{{order_id}} • {{date}}</div>\r\n" +
                 "<div class=\"items\">{{items}}</div>\r\n" +
-                "<div class=\"note\"><div class=\"note-lbl\">Ghi chú bếp / pha chế</div>{{note}}</div>\r\n" +
+                "<div class=\"note\"><div class=\"lbl\">Lưu ý bếp / pha chế</div>{{note}}</div>\r\n" +
                 "</body></html>";
         }
 
-        private static string GetPriceTagTemplate()
+        private static string GetTemplate05DeliveryCod()
         {
-            return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" +
-                "* { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; text-align: center; }\r\n" +
-                "body { margin: 0; padding: 2mm; color: #000; background: #fff; }\r\n" +
-                ".card { border: 2px solid #000; padding: 3mm 2mm; }\r\n" +
-                ".shop { font-size: 8pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; border-bottom: 1px dashed #000; padding-bottom: 1.2mm; margin-bottom: 2mm; }\r\n" +
-                ".name { font-size: 12pt; font-weight: bold; line-height: 1.25; margin-bottom: 2.5mm; }\r\n" +
-                ".price { background: #000; color: #fff; font-size: 20pt; font-weight: bold; padding: 2.5mm 1mm; letter-spacing: 0.4px; margin-bottom: 2.2mm; }\r\n" +
-                ".sku { font-family: Consolas, monospace; font-size: 9.5pt; font-weight: 700; letter-spacing: 0.8px; }\r\n" +
-                ".note { font-size: 8pt; margin-top: 1.5mm; font-weight: 600; }\r\n" +
+            return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" + BaseCss +
+                ".box { border: 1px solid #000; }\r\n" +
+                ".top { text-align: center; padding: 1.8mm; font-size: 10.5pt; font-weight: 700; letter-spacing: 0.6px; border-bottom: 1px solid #000; }\r\n" +
+                ".row { padding: 1.8mm 2.2mm; border-bottom: 1px solid #000; }\r\n" +
+                ".amt { text-align: center; font-size: 12.5pt; font-weight: 700; padding: 2mm; border-bottom: 1px solid #000; }\r\n" +
+                ".sigs { display: flex; justify-content: space-between; text-align: center; font-size: 7.6pt; padding: 1.8mm 4mm 8mm; }\r\n" +
+                "</style></head><body>\r\n" +
+                "<div class=\"box\">\r\n" +
+                "  <div class=\"top\">PHIẾU GIAO NHẬN &amp; THU TIỀN</div>\r\n" +
+                "  <div class=\"row\"><span class=\"b\">{{shop_name}}</span> • {{shop_phone}}<br>Mã đơn: <span class=\"mono\">{{order_id}}</span> • {{date}}</div>\r\n" +
+                "  <div class=\"row\"><div class=\"lbl\">Khách hàng</div><span class=\"b\" style=\"font-size:10pt\">{{customer}}</span> — {{phone}}<br>{{address}}</div>\r\n" +
+                "  <div class=\"row\"><div class=\"lbl\">Sản phẩm</div>{{items}}</div>\r\n" +
+                "  <div class=\"amt\">CẦN THU: {{cod}}</div>\r\n" +
+                "  <div class=\"row\" style=\"font-size:7.8pt\">Ghi chú: {{note}}</div>\r\n" +
+                "  <div class=\"sigs\"><span>Người giao<br>(Ký, ghi rõ tên)</span><span>Người nhận<br>(Ký xác nhận)</span></div>\r\n" +
+                "</div>\r\n</body></html>";
+        }
+
+        private static string GetTemplate06CupSticker()
+        {
+            return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" + BaseCss +
+                ".box { border: 1px solid #000; padding: 2mm; }\r\n" +
+                ".top { display: flex; justify-content: space-between; font-size: 7.8pt; border-bottom: 1px dashed #000; padding-bottom: 1mm; margin-bottom: 1.5mm; }\r\n" +
+                ".prod { font-size: 11.5pt; font-weight: 700; margin-bottom: 1.2mm; }\r\n" +
+                ".opt { font-size: 8.8pt; margin-bottom: 1.5mm; }\r\n" +
+                ".bot { display: flex; justify-content: space-between; font-size: 8pt; border-top: 1px dashed #000; padding-top: 1mm; }\r\n" +
+                "</style></head><body>\r\n" +
+                "<div class=\"box\">\r\n" +
+                "  <div class=\"top\"><span class=\"b\">{{shop_name}}</span><span class=\"mono\">#{{order_id}}</span></div>\r\n" +
+                "  <div class=\"prod\">{{product_name}}</div>\r\n" +
+                "  <div class=\"opt\">{{note}}</div>\r\n" +
+                "  <div class=\"bot\"><span>Bàn/Khách: {{customer}}</span><span class=\"b\">{{price}}</span></div>\r\n" +
+                "</div>\r\n</body></html>";
+        }
+
+        private static string GetTemplate07PriceTag()
+        {
+            return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" + BaseCss +
+                ".card { border: 1px solid #000; padding: 2.5mm 2mm; text-align: center; }\r\n" +
+                ".shop { font-size: 7.6pt; text-transform: uppercase; letter-spacing: 0.6px; border-bottom: 1px dashed #000; padding-bottom: 1mm; margin-bottom: 1.8mm; }\r\n" +
+                ".name { font-size: 11pt; font-weight: 600; margin-bottom: 2mm; }\r\n" +
+                ".price { border: 1px solid #000; font-size: 16pt; font-weight: 700; padding: 1.8mm 1mm; margin-bottom: 1.8mm; }\r\n" +
+                ".sku { font-size: 8.8pt; }\r\n" +
                 "</style></head><body>\r\n" +
                 "<div class=\"card\">\r\n" +
                 "  <div class=\"shop\">{{shop_name}}</div>\r\n" +
                 "  <div class=\"name\">{{product_name}}</div>\r\n" +
                 "  <div class=\"price\">{{price}}</div>\r\n" +
-                "  <div class=\"sku\">SKU: {{sku}}</div>\r\n" +
-                "  <div class=\"note\">{{note}}</div>\r\n" +
+                "  <div class=\"sku mono\">SKU: {{sku}}</div>\r\n" +
+                "  <div style=\"font-size:7.6pt;margin-top:1mm\">{{note}}</div>\r\n" +
                 "</div>\r\n</body></html>";
         }
 
-        private static string GetDeliverySlipTemplate()
+        private static string GetTemplate08PreBill()
         {
-            return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" +
-                "* { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }\r\n" +
-                "body { margin: 0; padding: 1.8mm; color: #000; background: #fff; font-size: 8.8pt; line-height: 1.32; }\r\n" +
-                ".box { border: 2px solid #000; }\r\n" +
-                ".top { background: #000; color: #fff; text-align: center; padding: 2mm; font-size: 11.5pt; font-weight: bold; letter-spacing: 0.6px; }\r\n" +
-                ".row { padding: 2mm 2.5mm; border-bottom: 1px solid #000; }\r\n" +
-                ".lbl { font-size: 6.8pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 0.6mm; }\r\n" +
-                ".amt { text-align: center; font-size: 15pt; font-weight: bold; padding: 2.2mm; border-bottom: 1.5px solid #000; }\r\n" +
-                ".sigs { display: flex; justify-content: space-between; text-align: center; font-size: 7.8pt; font-weight: 700; padding: 2mm 3mm 9mm; }\r\n" +
+            return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" + BaseCss +
+                ".title { font-size: 11pt; font-weight: 700; letter-spacing: 0.6px; border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 1.4mm 0; margin: 1.8mm 0; }\r\n" +
+                ".tot { display: flex; justify-content: space-between; font-size: 11.5pt; font-weight: 700; border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 1.8mm 0; margin: 2mm 0; }\r\n" +
+                "</style></head><body>\r\n" +
+                "<div class=\"c b\" style=\"font-size:11pt\">{{shop_name}}</div>\r\n" +
+                "<div class=\"c title\">PHIẾU TẠM TÍNH</div>\r\n" +
+                "<div style=\"display:flex;justify-content:space-between;font-size:8.4pt\"><span>Bàn: <b>{{table}}</b></span><span>{{date}}</span></div>\r\n" +
+                "<div class=\"hr\"></div>\r\n" +
+                "<div style=\"font-size:8.8pt\">{{items}}</div>\r\n" +
+                "<div class=\"tot\"><span>TẠM TÍNH</span><span>{{total}}</span></div>\r\n" +
+                "<div class=\"c\" style=\"font-size:7.5pt\">Phiếu tạm tính dùng để kiểm tra trước khi thanh toán.</div>\r\n" +
+                "</body></html>";
+        }
+
+        private static string GetTemplate09WarrantySlip()
+        {
+            return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" + BaseCss +
+                ".box { border: 1px solid #000; }\r\n" +
+                ".hdr { text-align: center; padding: 1.8mm; border-bottom: 1px solid #000; }\r\n" +
+                ".row { padding: 1.6mm 2.2mm; border-bottom: 1px dashed #000; }\r\n" +
+                ".row:last-child { border-bottom: none; }\r\n" +
                 "</style></head><body>\r\n" +
                 "<div class=\"box\">\r\n" +
-                "  <div class=\"top\">PHIẾU GIAO NHẬN & THU TIỀN</div>\r\n" +
-                "  <div class=\"row\"><b>{{shop_name}}</b> • ĐT: {{shop_phone}}<br>Mã đơn: <b>{{order_id}}</b> | {{date}}</div>\r\n" +
-                "  <div class=\"row\"><div class=\"lbl\">Khách hàng</div><b style=\"font-size:10.5pt\">{{customer}}</b> — <b>{{phone}}</b><br>{{address}}</div>\r\n" +
-                "  <div class=\"row\"><div class=\"lbl\">Hàng hóa</div><b>{{items}}</b></div>\r\n" +
-                "  <div class=\"amt\">CẦN THU: {{cod}}</div>\r\n" +
-                "  <div class=\"row\" style=\"font-size:8pt\"><b>Ghi chú:</b> {{note}}</div>\r\n" +
-                "  <div class=\"sigs\"><span>Người giao<br>(Ký, ghi rõ tên)</span><span>Người nhận<br>(Ký, xác nhận)</span></div>\r\n" +
+                "  <div class=\"hdr\"><div class=\"b\" style=\"font-size:10.5pt\">{{shop_name}}</div><div style=\"font-size:7.6pt\">{{shop_phone}} • {{address}}</div><div class=\"b\" style=\"font-size:9.5pt;margin-top:1mm\">PHIẾU TIẾP NHẬN / BẢO HÀNH</div></div>\r\n" +
+                "  <div class=\"row\">Mã phiếu: <span class=\"mono b\">{{order_id}}</span><br>Ngày nhận: {{date}}</div>\r\n" +
+                "  <div class=\"row\"><div class=\"lbl\">Khách hàng</div><span class=\"b\">{{customer}}</span> • {{phone}}</div>\r\n" +
+                "  <div class=\"row\"><div class=\"lbl\">Thiết bị / Sản phẩm</div>{{product_name}} (SKU: {{sku}})</div>\r\n" +
+                "  <div class=\"row\"><div class=\"lbl\">Tình trạng &amp; Ghi chú</div>{{note}}</div>\r\n" +
+                "  <div class=\"row\" style=\"display:flex;justify-content:space-between\"><span>Chi phí dự kiến:</span><span class=\"b\">{{total}}</span></div>\r\n" +
+                "  <div class=\"row c\" style=\"font-size:7.5pt;padding-bottom:7mm\">Quý khách vui lòng giữ phiếu để nhận lại máy.</div>\r\n" +
+                "</div>\r\n</body></html>";
+        }
+
+        private static string GetTemplate10PaymentReceipt()
+        {
+            return "<!doctype html>\r\n<html><head><meta charset=\"utf-8\">\r\n<style>\r\n" + BaseCss +
+                ".box { border: 1px solid #000; }\r\n" +
+                ".top { text-align: center; padding: 1.8mm; border-bottom: 1px solid #000; font-size: 10.5pt; font-weight: 700; letter-spacing: 0.5px; }\r\n" +
+                ".row { padding: 1.7mm 2.2mm; border-bottom: 1px dashed #000; }\r\n" +
+                ".amt { text-align: center; padding: 2mm; border-bottom: 1px solid #000; font-size: 12pt; font-weight: 700; }\r\n" +
+                ".sigs { display: flex; justify-content: space-between; text-align: center; font-size: 7.6pt; padding: 1.8mm 4mm 8mm; }\r\n" +
+                "</style></head><body>\r\n" +
+                "<div class=\"box\">\r\n" +
+                "  <div class=\"top\">BIÊN LAI THU TIỀN</div>\r\n" +
+                "  <div class=\"row\"><span class=\"b\">{{shop_name}}</span> • {{shop_phone}}<br>Số: <span class=\"mono\">{{order_id}}</span> • {{date}}</div>\r\n" +
+                "  <div class=\"row\">Người nộp: <span class=\"b\">{{customer}}</span> ({{phone}})<br>Địa chỉ: {{address}}</div>\r\n" +
+                "  <div class=\"row\"><div class=\"lbl\">Nội dung thu</div>{{items}}</div>\r\n" +
+                "  <div class=\"amt\">SỐ TIỀN: {{total}}</div>\r\n" +
+                "  <div class=\"sigs\"><span>Người lập ({{cashier}})</span><span>Người nộp tiền</span></div>\r\n" +
                 "</div>\r\n</body></html>";
         }
     }

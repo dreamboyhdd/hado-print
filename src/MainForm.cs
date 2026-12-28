@@ -896,18 +896,15 @@ namespace HadoPrint
                 try { System.Diagnostics.Process.Start("explorer.exe", HtmlTemplateEngine.GetTemplatesDir(_store)); } catch { }
             };
 
-            Button btnResetTpls = MakeFlatButton("Nạp 5 mẫu chuẩn mới", Color.FromArgb(124, 58, 237), Color.White, 148, 28);
+            Button btnResetTpls = MakeFlatButton("Khôi phục 10 mẫu chuẩn", Color.FromArgb(124, 58, 237), Color.White, 160, 28);
             btnResetTpls.AutoSize = true; btnResetTpls.AutoSizeMode = AutoSizeMode.GrowAndShrink; btnResetTpls.Padding = new Padding(10, 3, 10, 3); btnResetTpls.Margin = new Padding(0, 0, 6, 0);
             btnResetTpls.Click += delegate
             {
-                if (MessageBox.Show("Tạo / cập nhật bộ 5 mẫu in nhiệt chuẩn (Vận đơn, Hóa đơn, Phiếu bếp, Tem giá, Phiếu giao nhận)?\r\n(Các mẫu tự tạo riêng của bạn sẽ được giữ nguyên.)", "Nạp mẫu chuẩn", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                if (MessageBox.Show("Tạo / cập nhật bộ 10 mẫu in nhiệt thanh mảnh chuẩn (không bôi đen, nét 1px)?\r\n(Các mẫu tự tạo riêng của bạn vẫn được giữ nguyên.)", "Nạp 10 mẫu chuẩn", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                 int count = HtmlTemplateEngine.WriteDefaultTemplates(_store, true);
                 LoadTemplatesIntoUi();
-                for (int i = 0; i < _templates.Count; i++)
-                {
-                    if (_templates[i].FileName == "van-don-72x105.html") { _cboTemplate.SelectedIndex = i; break; }
-                }
-                if (_lblTplStatus != null) { _lblTplStatus.Text = "Đã nạp " + count + " mẫu in nhiệt chuẩn (72mm)."; _lblTplStatus.ForeColor = SuccessGreen; }
+                if (_cboTemplate.Items.Count > 0) _cboTemplate.SelectedIndex = 0;
+                if (_lblTplStatus != null) { _lblTplStatus.Text = "Đã nạp " + count + " mẫu in nhiệt thanh mảnh (72mm)."; _lblTplStatus.ForeColor = SuccessGreen; }
             };
 
             tb.Controls.AddRange(new Control[] { lblPick, _cboTemplate, btnNewTpl, btnSaveTpl, btnDelTpl, btnOpenTplDir, btnResetTpls });
@@ -2671,6 +2668,8 @@ namespace HadoPrint
             _templateVarValues["address"] = "123 Lê Lợi, Quận 1, TP.HCM";
             _templateVarValues["items"] = "1x Áo thun cotton (L), 1x Mũ lưỡi trai";
             _templateVarValues["qty"] = "2";
+            _templateVarValues["discount"] = "0đ";
+            _templateVarValues["cashier"] = "Admin";
             _templateVarValues["cod"] = "245.000đ";
             _templateVarValues["total"] = "75.000đ";
             _templateVarValues["table"] = "05";
@@ -2725,6 +2724,8 @@ namespace HadoPrint
                 case "address": return "Địa chỉ";
                 case "items": return "Sản phẩm / Món";
                 case "qty": return "Số lượng";
+                case "discount": return "Giảm giá";
+                case "cashier": return "Thu ngân";
                 case "cod": return "Thu hộ (COD)";
                 case "total": return "Tổng cộng";
                 case "note": return "Ghi chú";
