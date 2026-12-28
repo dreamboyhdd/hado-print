@@ -7,7 +7,7 @@ namespace HadoPrint
     public static class AppMeta
     {
         public const string AppName = "Hado Print";
-        public const string AppVersion = "1.0.1";
+        public const string AppVersion = "1.0.2";
         public const string GitHubRepo = "dreamboyhdd/hado-print";
     }
 
@@ -55,6 +55,7 @@ namespace HadoPrint
             List<PaperPreset> list = new List<PaperPreset>();
             list.Add(new PaperPreset("r80", "Cuộn hóa đơn 80mm (K80)", 80, 0, true));
             list.Add(new PaperPreset("r58", "Cuộn hóa đơn 58mm (K58)", 58, 0, true));
+            list.Add(new PaperPreset("a7", "Vận đơn 74 x 105 mm (A7 - XP-80C)", 74, 105, false));
             list.Add(new PaperPreset("a6", "Tem vận chuyển 100 x 150 mm (A6)", 100, 150, false));
             list.Add(new PaperPreset("l75x100", "Tem vận chuyển 75 x 100 mm", 75, 100, false));
             list.Add(new PaperPreset("l50x30", "Tem mã vạch 50 x 30 mm", 50, 30, false));

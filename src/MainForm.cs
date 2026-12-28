@@ -415,12 +415,15 @@ namespace HadoPrint
 
             _cboPrinter = new ComboBox();
             _cboPrinter.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cboPrinter.Width = 230;
+            _cboPrinter.Width = 210;
             _cboPrinter.Font = _fontMain;
             _cboPrinter.Margin = new Padding(4, 4, 4, 2);
             _cboPrinter.SelectedIndexChanged += OnPrinterSelectionChanged;
 
-            _btnRefreshHeader = MakeFlatButton("Làm mới", Color.FromArgb(51, 65, 85), Color.White, 80, 30);
+            _btnRefreshHeader = MakeFlatButton("Làm mới", Color.FromArgb(51, 65, 85), Color.White, 88, 30);
+            _btnRefreshHeader.AutoSize = true;
+            _btnRefreshHeader.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            _btnRefreshHeader.Padding = new Padding(10, 4, 10, 4);
             _btnRefreshHeader.Margin = new Padding(4, 2, 0, 2);
             _btnRefreshHeader.Click += delegate { RefreshAllAsync(); };
 
@@ -916,36 +919,26 @@ namespace HadoPrint
         {
             Panel scroll = new Panel() { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12) };
 
-            // Auto-update card (visible for BOTH Laptop Server and PC Client)
+            // Auto-update card (visible for BOTH Laptop Server and PC Client) - DPI-safe layout
             Panel updateCard = CreateCard();
             updateCard.Location = new Point(12, 12);
-            updateCard.Size = new Size(990, 56);
-            updateCard.Padding = new Padding(14);
+            updateCard.Size = new Size(990, 62);
+            updateCard.Padding = new Padding(12, 8, 12, 8);
 
-            Label lblVer = new Label()
-            {
-                Text = "Hado Print v" + AutoUpdater.GetCurrentVersion() + "  •  GitHub Auto-Update",
-                UseMnemonic = false,
-                Font = _fontBold,
-                ForeColor = TextDark,
-                Location = new Point(14, 8),
-                AutoSize = true
-            };
-            _lblUpdateStatus = new Label()
-            {
-                Text = "Tự động kiểm tra & tải bản mới từ GitHub Releases (đóng & mở lại là tự lên bản mới).",
-                UseMnemonic = false,
-                Font = _fontSmall,
-                ForeColor = TextMuted,
-                Location = new Point(14, 30),
-                Size = new Size(495, 20)
-            };
+            FlowLayoutPanel updateRight = new FlowLayoutPanel();
+            updateRight.Dock = DockStyle.Right;
+            updateRight.AutoSize = true;
+            updateRight.FlowDirection = FlowDirection.LeftToRight;
+            updateRight.WrapContents = false;
+            updateRight.Padding = new Padding(8, 6, 0, 0);
+            updateRight.BackColor = Color.Transparent;
+
             _chkAutoUpdate = new CheckBox()
             {
                 Text = "Tự động cập nhật",
                 UseMnemonic = false,
                 AutoSize = true,
-                Location = new Point(518, 17),
+                Margin = new Padding(0, 7, 12, 0),
                 Checked = true
             };
             _chkAutoUpdate.CheckedChanged += delegate
@@ -955,22 +948,53 @@ namespace HadoPrint
                 _store.SaveConfig(_config);
             };
             _btnCheckUpdate = MakeFlatButton("Kiểm tra cập nhật", PrimaryBlue, Color.White, 148, 32);
-            _btnCheckUpdate.Location = new Point(668, 12);
+            _btnCheckUpdate.AutoSize = true;
+            _btnCheckUpdate.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            _btnCheckUpdate.Padding = new Padding(12, 5, 12, 5);
+            _btnCheckUpdate.Margin = new Padding(0, 0, 8, 0);
             _btnCheckUpdate.Click += delegate { CheckForUpdatesAsync(true); };
 
             Button btnOpenReleases = MakeFlatButton("Trang Release", Color.FromArgb(226, 232, 240), TextDark, 122, 32);
-            btnOpenReleases.Location = new Point(826, 12);
+            btnOpenReleases.AutoSize = true;
+            btnOpenReleases.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            btnOpenReleases.Padding = new Padding(12, 5, 12, 5);
+            btnOpenReleases.Margin = new Padding(0, 0, 0, 0);
             btnOpenReleases.Click += delegate
             {
                 string repo = string.IsNullOrEmpty(_config.GitHubRepo) ? AutoUpdater.DefaultRepo : _config.GitHubRepo;
                 try { System.Diagnostics.Process.Start("https://github.com/" + repo + "/releases"); } catch { }
             };
-            updateCard.Controls.AddRange(new Control[] { lblVer, _lblUpdateStatus, _chkAutoUpdate, _btnCheckUpdate, btnOpenReleases });
+            updateRight.Controls.AddRange(new Control[] { _chkAutoUpdate, _btnCheckUpdate, btnOpenReleases });
+
+            Panel updateLeft = new Panel() { Dock = DockStyle.Fill, Padding = new Padding(0, 0, 12, 0), BackColor = Color.Transparent };
+            Label lblVer = new Label()
+            {
+                Text = "Hado Print v" + AutoUpdater.GetCurrentVersion() + "  •  GitHub Auto-Update",
+                UseMnemonic = false,
+                Font = _fontBold,
+                ForeColor = TextDark,
+                Dock = DockStyle.Top,
+                Height = 22
+            };
+            _lblUpdateStatus = new Label()
+            {
+                Text = "Tự động kiểm tra & tải bản mới từ GitHub (không giới hạn API 403).",
+                UseMnemonic = false,
+                Font = _fontSmall,
+                ForeColor = TextMuted,
+                Dock = DockStyle.Fill,
+                AutoEllipsis = true
+            };
+            updateLeft.Controls.Add(_lblUpdateStatus);
+            updateLeft.Controls.Add(lblVer);
+
+            updateCard.Controls.Add(updateLeft);
+            updateCard.Controls.Add(updateRight);
             scroll.Controls.Add(updateCard);
 
             // Mode card
             Panel modeCard = CreateCard();
-            modeCard.Location = new Point(12, 78);
+            modeCard.Location = new Point(12, 84);
             modeCard.Size = new Size(990, 82);
             modeCard.Padding = new Padding(14);
 
@@ -983,7 +1007,7 @@ namespace HadoPrint
 
             // Server config box
             _pnlServerBox = CreateCard();
-            _pnlServerBox.Location = new Point(12, 172);
+            _pnlServerBox.Location = new Point(12, 178);
             _pnlServerBox.Size = new Size(990, 440);
             _pnlServerBox.Padding = new Padding(14);
 
@@ -1050,7 +1074,7 @@ namespace HadoPrint
 
             // Client config box
             _pnlClientBox = CreateCard();
-            _pnlClientBox.Location = new Point(12, 172);
+            _pnlClientBox.Location = new Point(12, 178);
             _pnlClientBox.Size = new Size(990, 520);
             _pnlClientBox.Padding = new Padding(14);
 

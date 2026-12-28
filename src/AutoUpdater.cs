@@ -107,6 +107,15 @@ namespace HadoPrint
             res.ReleaseUrl = "https://github.com/" + repo + "/releases";
 
             EnableTls12();
+
+            // Primary method: HTTP 302 redirect from /releases/latest (NEVER hits GitHub API 403 rate limits!)
+            string redirectErr = "";
+            if (TryCheckViaWebRedirect(repo, res, out redirectErr))
+            {
+                return res;
+            }
+
+            // Fallback method: GitHub REST API
             string apiUrl = "https://api.github.com/repos/" + repo.Trim('/') + "/releases/latest";
             try
             {
@@ -184,14 +193,139 @@ namespace HadoPrint
                     res.ErrorMessage = "Chưa có bản Release nào trên GitHub.";
                     return res;
                 }
-                res.ErrorMessage = "Không kiểm tra được cập nhật: " + wex.Message;
+                res.ErrorMessage = "Không kiểm tra được cập nhật: " + (string.IsNullOrEmpty(redirectErr) ? wex.Message : redirectErr);
                 return res;
             }
             catch (Exception ex)
             {
-                res.ErrorMessage = "Lỗi kiểm tra cập nhật: " + ex.Message;
+                res.ErrorMessage = "Lỗi kiểm tra cập nhật: " + (string.IsNullOrEmpty(redirectErr) ? ex.Message : redirectErr);
                 return res;
             }
+        }
+
+        private static bool TryCheckViaWebRedirect(string repo, UpdateCheckResult res, out string error)
+        {
+            error = "";
+            string url = "https://github.com/" + repo.Trim('/') + "/releases/latest";
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                req.Method = "GET";
+                req.AllowAutoRedirect = false;
+                req.Timeout = 10000;
+                req.ReadWriteTimeout = 10000;
+                req.UserAgent = "HadoPrint/" + res.CurrentVersion;
+
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                {
+                    string location = resp.Headers["Location"] ?? "";
+                    if (resp.StatusCode == HttpStatusCode.Found || resp.StatusCode == HttpStatusCode.MovedPermanently ||
+                        resp.StatusCode == HttpStatusCode.RedirectKeepVerb || (int)resp.StatusCode == 307 || (int)resp.StatusCode == 308)
+                    {
+                        int idx = location.IndexOf("/releases/tag/", StringComparison.OrdinalIgnoreCase);
+                        if (idx >= 0)
+                        {
+                            string tag = location.Substring(idx + "/releases/tag/".Length).Trim();
+                            int q = tag.IndexOf('?');
+                            if (q >= 0) tag = tag.Substring(0, q);
+                            tag = Uri.UnescapeDataString(tag).Trim('/');
+                            if (!string.IsNullOrEmpty(tag))
+                            {
+                                res.TagName = tag;
+                                res.LatestVersion = tag.TrimStart('v', 'V');
+                                res.ReleaseUrl = location.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                                    ? location
+                                    : ("https://github.com" + location);
+                                res.AssetName = ExeAssetName;
+                                res.DownloadUrl = "https://github.com/" + repo.Trim('/') + "/releases/download/" + tag + "/" + ExeAssetName;
+                                res.ExpectedSha256 = TryFetchExpectedSha256(repo, tag);
+
+                                Version curV = ParseVersion(res.CurrentVersion);
+                                Version latV = ParseVersion(res.LatestVersion);
+                                res.Success = true;
+                                res.UpdateAvailable = (latV > curV);
+                                return true;
+                            }
+                        }
+                        // Redirected back to /releases -> no release published yet
+                        if (location.EndsWith("/releases", StringComparison.OrdinalIgnoreCase))
+                        {
+                            res.Success = true;
+                            res.UpdateAvailable = false;
+                            res.LatestVersion = res.CurrentVersion;
+                            res.ErrorMessage = "Chưa có bản Release nào trên GitHub.";
+                            return true;
+                        }
+                    }
+                }
+            }
+            catch (WebException wex)
+            {
+                HttpWebResponse httpResp = wex.Response as HttpWebResponse;
+                if (httpResp != null)
+                {
+                    // .NET Framework throws WebException for 3xx sometimes on strict settings
+                    string loc = httpResp.Headers["Location"] ?? "";
+                    int idx = loc.IndexOf("/releases/tag/", StringComparison.OrdinalIgnoreCase);
+                    if (idx >= 0)
+                    {
+                        string tag = loc.Substring(idx + "/releases/tag/".Length).Trim().Trim('/');
+                        int q = tag.IndexOf('?');
+                        if (q >= 0) tag = tag.Substring(0, q);
+                        if (!string.IsNullOrEmpty(tag))
+                        {
+                            res.TagName = tag;
+                            res.LatestVersion = tag.TrimStart('v', 'V');
+                            res.ReleaseUrl = loc.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? loc : ("https://github.com" + loc);
+                            res.AssetName = ExeAssetName;
+                            res.DownloadUrl = "https://github.com/" + repo.Trim('/') + "/releases/download/" + tag + "/" + ExeAssetName;
+                            res.ExpectedSha256 = TryFetchExpectedSha256(repo, tag);
+                            res.Success = true;
+                            res.UpdateAvailable = (ParseVersion(res.LatestVersion) > ParseVersion(res.CurrentVersion));
+                            return true;
+                        }
+                    }
+                }
+                error = wex.Message;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+            }
+            return false;
+        }
+
+        private static string TryFetchExpectedSha256(string repo, string tag)
+        {
+            try
+            {
+                string sumUrl = "https://github.com/" + repo.Trim('/') + "/releases/download/" + tag + "/SHA256SUMS.txt";
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(sumUrl);
+                req.Method = "GET";
+                req.Timeout = 6000;
+                req.ReadWriteTimeout = 6000;
+                req.AllowAutoRedirect = true;
+                req.UserAgent = "HadoPrint/" + GetCurrentVersion();
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.ASCII))
+                {
+                    string line;
+                    while ((line = sr.ReadLine()) != null)
+                    {
+                        line = line.Trim();
+                        if (line.IndexOf(ExeAssetName, StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            string[] parts = line.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                            if (parts.Length >= 1 && parts[0].Length == 64)
+                            {
+                                return parts[0].ToLowerInvariant();
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return "";
         }
 
         public static bool DownloadUpdate(UpdateCheckResult info, Action<int> progressPercent, out string error)
