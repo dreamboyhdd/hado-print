@@ -377,5 +377,153 @@ namespace HadoPrint
                 }
             }
         }
+
+        public static long CountDarkPixels(Bitmap bmp, int luminanceCutoff)
+        {
+            if (bmp == null) return 0;
+            long count = 0;
+            Rectangle rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
+            BitmapData data = null;
+            try
+            {
+                data = bmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+                int stride = data.Stride;
+                int bytes = Math.Abs(stride) * bmp.Height;
+                byte[] buf = new byte[bytes];
+                Marshal.Copy(data.Scan0, buf, 0, bytes);
+                for (int y = 0; y < bmp.Height; y++)
+                {
+                    int row = y * stride;
+                    for (int x = 0; x < bmp.Width; x++)
+                    {
+                        int idx = row + x * 3;
+                        int gray = (int)(0.299 * buf[idx + 2] + 0.587 * buf[idx + 1] + 0.114 * buf[idx]);
+                        if (gray < luminanceCutoff) count++;
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                if (data != null) bmp.UnlockBits(data);
+            }
+            return count;
+        }
+
+        public static byte[] BuildEscPosRasterJob(List<Bitmap> pages, double paperWidthMm, bool autoCut, int feedLines, int threshold, bool useDithering)
+        {
+            // Standard printable dot widths at 203 DPI: 80mm -> 576 dots (72mm), 58mm -> 384 dots (48mm)
+            int targetWidthDots;
+            if (paperWidthMm <= 62) targetWidthDots = 384;
+            else if (paperWidthMm >= 74 && paperWidthMm <= 84) targetWidthDots = 576;
+            else targetWidthDots = Math.Max(192, Math.Min(832, (int)Math.Round(((paperWidthMm - 6) / 25.4) * 203.0)));
+            // Align width to multiple of 8
+            targetWidthDots = (targetWidthDots / 8) * 8;
+            if (targetWidthDots < 64) targetWidthDots = 384;
+            int widthBytes = targetWidthDots / 8;
+
+            if (threshold < 40 || threshold > 235) threshold = 165;
+            if (feedLines < 0 || feedLines > 10) feedLines = 3;
+
+            using (MemoryStream ms = new MemoryStream())
+            {
+                // ESC @ : Initialize printer
+                ms.WriteByte(0x1B);
+                ms.WriteByte(0x40);
+
+                for (int p = 0; p < pages.Count; p++)
+                {
+                    Bitmap src = pages[p];
+                    if (src == null) continue;
+                    int targetH = Math.Max(1, (int)Math.Round((double)src.Height * targetWidthDots / Math.Max(1, src.Width)));
+
+                    using (Bitmap resized = new Bitmap(targetWidthDots, targetH, PixelFormat.Format24bppRgb))
+                    {
+                        using (Graphics g = Graphics.FromImage(resized))
+                        {
+                            g.Clear(Color.White);
+                            g.InterpolationMode = InterpolationMode.Bilinear;
+                            g.DrawImage(src, 0, 0, targetWidthDots, targetH);
+                        }
+
+                        if (useDithering)
+                        {
+                            ApplyMonochromeInPlace(resized, true, threshold);
+                        }
+
+                        Rectangle rect = new Rectangle(0, 0, targetWidthDots, targetH);
+                        BitmapData data = resized.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+                        try
+                        {
+                            int stride = data.Stride;
+                            byte[] rgb = new byte[Math.Abs(stride) * targetH];
+                            Marshal.Copy(data.Scan0, rgb, 0, rgb.Length);
+
+                            // Band height 256 rows prevents overflowing small thermal printer buffers
+                            const int bandRows = 256;
+                            for (int yStart = 0; yStart < targetH; yStart += bandRows)
+                            {
+                                int h = Math.Min(bandRows, targetH - yStart);
+                                // GS v 0 m xL xH yL yH
+                                ms.WriteByte(0x1D);
+                                ms.WriteByte(0x76);
+                                ms.WriteByte(0x30);
+                                ms.WriteByte(0x00); // normal 1x1
+                                ms.WriteByte((byte)(widthBytes & 0xFF));
+                                ms.WriteByte((byte)((widthBytes >> 8) & 0xFF));
+                                ms.WriteByte((byte)(h & 0xFF));
+                                ms.WriteByte((byte)((h >> 8) & 0xFF));
+
+                                for (int rowOffset = 0; rowOffset < h; rowOffset++)
+                                {
+                                    int y = yStart + rowOffset;
+                                    int rowBase = y * stride;
+                                    for (int bx = 0; bx < widthBytes; bx++)
+                                    {
+                                        byte packed = 0;
+                                        int pxBase = bx * 8;
+                                        for (int bit = 0; bit < 8; bit++)
+                                        {
+                                            int idx = rowBase + (pxBase + bit) * 3;
+                                            int gray = (int)(0.299 * rgb[idx + 2] + 0.587 * rgb[idx + 1] + 0.114 * rgb[idx]);
+                                            if (gray < threshold)
+                                            {
+                                                packed |= (byte)(1 << (7 - bit));
+                                            }
+                                        }
+                                        ms.WriteByte(packed);
+                                    }
+                                }
+                            }
+                        }
+                        finally
+                        {
+                            resized.UnlockBits(data);
+                        }
+                    }
+
+                    if (p < pages.Count - 1)
+                    {
+                        ms.WriteByte(0x1B); ms.WriteByte(0x64); ms.WriteByte((byte)Math.Max(1, feedLines));
+                    }
+                }
+
+                // Feed paper past tear bar / cutter
+                ms.WriteByte(0x1B);
+                ms.WriteByte(0x64);
+                ms.WriteByte((byte)Math.Max(1, feedLines));
+
+                if (autoCut)
+                {
+                    // SINGLE partial cut (GS V 66 0) in the SAME RAW job!
+                    ms.WriteByte(0x1D);
+                    ms.WriteByte(0x56);
+                    ms.WriteByte(0x42);
+                    ms.WriteByte(0x00);
+                }
+
+                return ms.ToArray();
+            }
+        }
     }
 }

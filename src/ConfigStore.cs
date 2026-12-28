@@ -97,6 +97,13 @@ namespace HadoPrint
                             if (cfg.MaxHistoryItems <= 0) cfg.MaxHistoryItems = 200;
                             if (cfg.DefaultDpi <= 0) cfg.DefaultDpi = 203;
                             if (cfg.DefaultThreshold <= 0 || cfg.DefaultThreshold > 255) cfg.DefaultThreshold = 150;
+                            // Upgrade v1 config: disable extra manual cut that caused double-cut with thermal drivers
+                            if (text.IndexOf("\"ConfigVersion\"", StringComparison.OrdinalIgnoreCase) < 0 || cfg.ConfigVersion < 2)
+                            {
+                                cfg.AutoCutAfterPrint = false;
+                                cfg.ConfigVersion = 2;
+                                SaveConfig(cfg);
+                            }
                             return cfg;
                         }
                     }

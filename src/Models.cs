@@ -7,7 +7,7 @@ namespace HadoPrint
     public static class AppMeta
     {
         public const string AppName = "Hado Print";
-        public const string AppVersion = "1.0.0";
+        public const string AppVersion = "1.0.1";
         public const string GitHubRepo = "dreamboyhdd/hado-print";
     }
 
@@ -84,7 +84,8 @@ namespace HadoPrint
         public int Threshold { get; set; } // 0-255
         public int PageFrom { get; set; } // 1-based, 0 = all
         public int PageTo { get; set; }   // 1-based, 0 = all
-        public bool AutoCut { get; set; } // ESC/POS cut after text/image if raw enabled
+        public bool AutoCut { get; set; } // Extra ESC/POS cut command (disabled by default to avoid double-cut with Windows driver)
+        public bool UseEscPosRaster { get; set; } // Send GS v 0 raster directly (fixes blank pages on receipt printers)
         public float TextFontSize { get; set; }
         public bool TextBold { get; set; }
         public string TextAlign { get; set; } // left, center, right
@@ -109,6 +110,7 @@ namespace HadoPrint
             PageFrom = 0;
             PageTo = 0;
             AutoCut = false;
+            UseEscPosRaster = false;
             TextFontSize = 10f;
             TextBold = false;
             TextAlign = "left";
@@ -221,6 +223,8 @@ namespace HadoPrint
         public bool DefaultFitToPage { get; set; }
         public int DefaultMarginMm { get; set; }
         public bool AutoCutAfterPrint { get; set; }
+        public bool UseEscPosRaster { get; set; }
+        public int ConfigVersion { get; set; }
         public bool EnableWatchFolder { get; set; }
         public string WatchFolderPath { get; set; }
         public bool AutoCheckUpdate { get; set; }
@@ -250,7 +254,9 @@ namespace HadoPrint
             DefaultDpi = 203;
             DefaultFitToPage = true;
             DefaultMarginMm = 1;
-            AutoCutAfterPrint = true;
+            AutoCutAfterPrint = false;
+            UseEscPosRaster = false;
+            ConfigVersion = 2;
             EnableWatchFolder = false;
             WatchFolderPath = "";
             AutoCheckUpdate = true;

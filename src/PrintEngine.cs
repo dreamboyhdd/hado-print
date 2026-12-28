@@ -440,7 +440,8 @@ namespace HadoPrint
                     else
                     {
                         nextJob.Status = "Completed";
-                        nextJob.StatusMessage = "In thành công";
+                        if (string.IsNullOrEmpty(nextJob.StatusMessage) || nextJob.StatusMessage.StartsWith("Đang "))
+                            nextJob.StatusMessage = "In thành công";
                     }
                 }
                 catch (OperationCanceledException)
@@ -549,16 +550,50 @@ namespace HadoPrint
                 if (pages.Count == 0)
                     throw new Exception("Không có trang nào để in.");
 
-                job.Pages = pages.Count;
-                PrintBitmaps(printer, job.DocumentName, pages, opts, token);
+                long darkPx = 0;
+                foreach (Bitmap bp in pages) darkPx += PdfAndImageRenderer.CountDarkPixels(bp, 220);
 
-                if (opts.AutoCut)
+                job.Pages = pages.Count;
+                string modeLabel;
+
+                if (opts.UseEscPosRaster)
                 {
-                    // Feed 3 lines and send ESC/POS partial cut (ESC d 3 + GS V 66 0)
-                    // Ignored gracefully by label/non-ESC/POS drivers
-                    string ignored;
-                    byte[] cutCmd = new byte[] { 0x1B, 0x64, 0x03, 0x1D, 0x56, 0x42, 0x00 };
-                    WinSpoolHelper.SendRawBytes(printer, job.DocumentName + " (Cut)", cutCmd, out ignored);
+                    modeLabel = "ESC/POS Raster";
+                    byte[] escPosBytes = PdfAndImageRenderer.BuildEscPosRasterJob(
+                        pages,
+                        opts.PaperWidthMm > 15 ? opts.PaperWidthMm : 80,
+                        opts.AutoCut,
+                        3,
+                        opts.Threshold >= 40 ? opts.Threshold : 165,
+                        opts.UseDithering);
+                    int copies = opts.Copies > 0 ? opts.Copies : 1;
+                    for (int c = 0; c < copies; c++)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        string err;
+                        if (!WinSpoolHelper.SendRawBytes(printer, job.DocumentName, escPosBytes, out err))
+                            throw new Exception(err);
+                    }
+                }
+                else
+                {
+                    modeLabel = "Windows GDI";
+                    PrintBitmaps(printer, job.DocumentName, pages, opts, token);
+
+                    // Only send an extra manual cut job if user explicitly enabled it.
+                    // Most Xprinter/Rongta Windows drivers already cut automatically at end of pd.Print().
+                    if (opts.AutoCut)
+                    {
+                        string ignored;
+                        byte[] cutCmd = new byte[] { 0x1B, 0x64, 0x03, 0x1D, 0x56, 0x42, 0x00 };
+                        WinSpoolHelper.SendRawBytes(printer, job.DocumentName + " (Cut)", cutCmd, out ignored);
+                    }
+                }
+
+                job.StatusMessage = string.Format("Hoàn tất ({0} | {1}x{2}px | {3:N0} px mực)", modeLabel, pages[0].Width, pages[0].Height, darkPx);
+                if (darkPx == 0)
+                {
+                    job.StatusMessage = "CẢNH BÁO: ảnh trang in hoàn toàn TRẮNG (0 px mực) — kiểm tra lại file PDF/ảnh gốc!";
                 }
             }
             finally
@@ -611,22 +646,24 @@ namespace HadoPrint
                     int heightHundredths;
                     if (opts.IsContinuousRoll || opts.PaperHeightMm <= 10)
                     {
-                        // Auto height matching first page aspect ratio
+                        // Auto height matching first page aspect ratio (capped at 760mm to keep thermal drivers happy)
                         Bitmap first = pages[0];
                         double ratio = (double)first.Height / Math.Max(1, first.Width);
-                        double autoHeightMm = (opts.PaperWidthMm > 15 ? opts.PaperWidthMm : 80) * ratio + Math.Max(4, opts.MarginMm * 2);
+                        double autoHeightMm = (opts.PaperWidthMm > 15 ? opts.PaperWidthMm : 80) * ratio + Math.Max(6, opts.MarginMm * 2);
                         if (autoHeightMm < 25) autoHeightMm = 25;
+                        if (autoHeightMm > 760) autoHeightMm = 760;
                         heightHundredths = MmToHundredthsInch(autoHeightMm);
                     }
                     else
                     {
-                        heightHundredths = MmToHundredthsInch(opts.PaperHeightMm);
+                        heightHundredths = Math.Min(3000, MmToHundredthsInch(opts.PaperHeightMm));
                     }
 
                     PaperSize customSize = new PaperSize("HadoPrintCustom", widthHundredths, heightHundredths);
                     pd.DefaultPageSettings.PaperSize = customSize;
                     pd.DefaultPageSettings.Landscape = opts.Landscape;
                     pd.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
+                    pd.OriginAtMargins = false;
 
                     pd.QueryPageSettings += delegate(object s, QueryPageSettingsEventArgs qe)
                     {
@@ -634,8 +671,9 @@ namespace HadoPrint
                         {
                             Bitmap cur = pages[pageIndex];
                             double ratio = (double)cur.Height / Math.Max(1, cur.Width);
-                            double autoHeightMm = (opts.PaperWidthMm > 15 ? opts.PaperWidthMm : 80) * ratio + Math.Max(4, opts.MarginMm * 2);
+                            double autoHeightMm = (opts.PaperWidthMm > 15 ? opts.PaperWidthMm : 80) * ratio + Math.Max(6, opts.MarginMm * 2);
                             if (autoHeightMm < 25) autoHeightMm = 25;
+                            if (autoHeightMm > 760) autoHeightMm = 760;
                             qe.PageSettings.PaperSize = new PaperSize("HadoPrintPage", widthHundredths, MmToHundredthsInch(autoHeightMm));
                         }
                     };
@@ -651,32 +689,58 @@ namespace HadoPrint
 
                         Bitmap bmp = pages[pageIndex];
                         Graphics g = e.Graphics;
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.SmoothingMode = SmoothingMode.HighQuality;
-                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        // Safer settings for 1-bit monochrome thermal GDI drivers (prevents blank output on Xprinter/POS-80)
+                        g.InterpolationMode = InterpolationMode.Bilinear;
+                        g.SmoothingMode = SmoothingMode.None;
+                        g.PixelOffsetMode = PixelOffsetMode.Default;
 
+                        // Use actual PrintableArea so we never draw outside thermal driver clip bounds
+                        RectangleF area = e.PageSettings.PrintableArea;
+                        if (area.Width < 20 || area.Height < 20)
+                        {
+                            area = e.Graphics.VisibleClipBounds;
+                        }
+                        if (area.Width < 20 || area.Height < 20)
+                        {
+                            area = new RectangleF(0, 0, Math.Max(100, e.PageBounds.Width), Math.Max(100, e.PageBounds.Height));
+                        }
+
+                        // Clamp to requested paper width so huge driver defaults don't shift or shrink content
+                        float targetW = Math.Min(area.Width, widthHundredths);
                         float margin = MmToHundredthsInch(Math.Max(0, opts.MarginMm));
-                        RectangleF bounds = new RectangleF(
-                            margin,
-                            margin,
-                            Math.Max(10, e.PageBounds.Width - margin * 2),
-                            Math.Max(10, e.PageBounds.Height - margin * 2));
+                        float usableW = Math.Max(20, targetW - margin * 2);
+                        float usableH = Math.Max(20, area.Height - margin * 2);
+
+                        // ALWAYS draw starting from top-left (area.X + margin, area.Y + margin) —
+                        // never vertically center on thermal rolls (some drivers report 3276mm tall pages!).
+                        float dx = margin;
+                        float dy = margin;
+                        float dw;
+                        float dh;
 
                         if (opts.FitToPage)
                         {
-                            float scaleX = bounds.Width / bmp.Width;
-                            float scaleY = bounds.Height / bmp.Height;
+                            float scaleX = usableW / Math.Max(1, bmp.Width);
+                            float scaleY = usableH / Math.Max(1, bmp.Height);
                             float scale = Math.Min(scaleX, scaleY);
-                            float dw = bmp.Width * scale;
-                            float dh = bmp.Height * scale;
-                            float dx = bounds.X + (bounds.Width - dw) / 2f;
-                            float dy = bounds.Y + (opts.IsContinuousRoll ? 0 : (bounds.Height - dh) / 2f);
-                            g.DrawImage(bmp, dx, dy, dw, dh);
+                            dw = bmp.Width * scale;
+                            dh = bmp.Height * scale;
+                            dx = margin + Math.Max(0, (usableW - dw) / 2f);
+                            // Only vertically center on small fixed-size labels (<= 220mm tall)
+                            if (!opts.IsContinuousRoll && opts.PaperHeightMm > 10 && opts.PaperHeightMm <= 220 && area.Height <= 950)
+                            {
+                                dy = margin + Math.Max(0, (usableH - dh) / 2f);
+                            }
                         }
                         else
                         {
-                            g.DrawImage(bmp, bounds);
+                            dw = usableW;
+                            dh = Math.Min(usableH, usableW * ((float)bmp.Height / Math.Max(1, bmp.Width)));
                         }
+
+                        RectangleF srcRect = new RectangleF(0, 0, bmp.Width, bmp.Height);
+                        RectangleF dstRect = new RectangleF(dx, dy, dw, dh);
+                        g.DrawImage(bmp, dstRect, srcRect, GraphicsUnit.Pixel);
 
                         pageIndex++;
                         e.HasMorePages = (pageIndex < pages.Count);
@@ -739,6 +803,7 @@ namespace HadoPrint
             o.PageFrom = src.PageFrom;
             o.PageTo = src.PageTo;
             o.AutoCut = src.AutoCut;
+            o.UseEscPosRaster = src.UseEscPosRaster;
             o.TextFontSize = src.TextFontSize;
             o.TextBold = src.TextBold;
             o.TextAlign = src.TextAlign;

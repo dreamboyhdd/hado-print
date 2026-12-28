@@ -68,6 +68,7 @@ namespace HadoPrint
         private TrackBar _trkThreshold;
         private Label _lblThresholdVal;
         private CheckBox _chkAutoCut;
+        private CheckBox _chkEscPosRaster;
         private PictureBox _picPreview;
         private Label _lblPreviewInfo;
         private Button _btnPrevPage;
@@ -637,10 +638,15 @@ namespace HadoPrint
             leftCard.Controls.AddRange(new Control[] { lblThr, _trkThreshold, _lblThresholdVal });
             y += 42;
 
-            _chkAutoCut = new CheckBox() { Text = "Tự động cắt giấy sau khi in (ESC/POS — bật mặc định cho cả lệnh từ PC)", AutoSize = true, Location = new Point(14, y), Checked = true };
+            _chkEscPosRaster = new CheckBox() { Text = "In trực tiếp ESC/POS Raster (sửa lỗi in giấy trắng 58/80mm)", AutoSize = true, Location = new Point(14, y), Checked = false };
+            _chkEscPosRaster.CheckedChanged += delegate { _config.UseEscPosRaster = _chkEscPosRaster.Checked; _store.SaveConfig(_config); };
+            leftCard.Controls.Add(_chkEscPosRaster);
+            y += 24;
+
+            _chkAutoCut = new CheckBox() { Text = "Gửi thêm lệnh cắt ESC/POS rời (bỏ tích nếu bị cắt 2 lần)", AutoSize = true, Location = new Point(14, y), Checked = false };
             _chkAutoCut.CheckedChanged += delegate { _config.AutoCutAfterPrint = _chkAutoCut.Checked; if (_chkTextAutoCut != null) _chkTextAutoCut.Checked = _chkAutoCut.Checked; _store.SaveConfig(_config); };
             leftCard.Controls.Add(_chkAutoCut);
-            y += 34;
+            y += 30;
 
             // Buttons
             _btnPrintFile = MakeFlatButton("IN NGAY", SuccessGreen, Color.White, 190, 42);
@@ -764,7 +770,7 @@ namespace HadoPrint
             Label lCopy = new Label() { Text = "Số bản:", AutoSize = true, Location = new Point(358, 68) };
             _numTextCopies = new NumericUpDown() { Location = new Point(414, 64), Width = 54, Minimum = 1, Maximum = 99, Value = 1 };
 
-            _chkTextAutoCut = new CheckBox() { Text = "Tự cắt giấy (ESC/POS)", AutoSize = true, Location = new Point(210, 108) };
+            _chkTextAutoCut = new CheckBox() { Text = "Gửi thêm lệnh cắt rời (ESC/POS)", AutoSize = true, Location = new Point(210, 108) };
 
             Button btnPrintText = MakeFlatButton("IN VĂN BẢN", SuccessGreen, Color.White, 190, 40);
             btnPrintText.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
@@ -1174,6 +1180,7 @@ namespace HadoPrint
             _numMargin.Value = Math.Max(0, Math.Min(25, _config.DefaultMarginMm));
             _chkAutoCut.Checked = _config.AutoCutAfterPrint;
             _chkTextAutoCut.Checked = _config.AutoCutAfterPrint;
+            if (_chkEscPosRaster != null) _chkEscPosRaster.Checked = _config.UseEscPosRaster;
 
             if (string.IsNullOrEmpty(_config.WatchFolderPath))
                 _config.WatchFolderPath = SystemSetup.GetDefaultWatchFolder();
@@ -1850,6 +1857,7 @@ namespace HadoPrint
             o.PageFrom = (int)_numPageFrom.Value;
             o.PageTo = (int)_numPageTo.Value;
             o.AutoCut = forText ? _chkTextAutoCut.Checked : _chkAutoCut.Checked;
+            o.UseEscPosRaster = (_chkEscPosRaster != null) ? _chkEscPosRaster.Checked : _config.UseEscPosRaster;
 
             o.TextFontSize = (float)_numTextFont.Value;
             o.TextBold = _chkTextBold.Checked;
@@ -1869,6 +1877,7 @@ namespace HadoPrint
             _config.DefaultFitToPage = _chkFit.Checked;
             _config.DefaultMarginMm = (int)_numMargin.Value;
             _config.AutoCutAfterPrint = _chkAutoCut.Checked;
+            if (_chkEscPosRaster != null) _config.UseEscPosRaster = _chkEscPosRaster.Checked;
             _store.SaveConfig(_config);
         }
 

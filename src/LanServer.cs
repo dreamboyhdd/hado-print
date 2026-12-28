@@ -475,6 +475,7 @@ namespace HadoPrint
             opts.UseDithering = _config.DefaultDithering;
             opts.Threshold = _config.DefaultThreshold;
             opts.AutoCut = _config.AutoCutAfterPrint;
+            opts.UseEscPosRaster = _config.UseEscPosRaster;
 
             if (ext == ".pdf" || ext == ".png" || ext == ".jpg" || ext == ".bmp")
             {
