@@ -1,0 +1,23 @@
+# User runtime data (config, history, queued job files)
+HadoPrint_Data/
+PrintBridge_Data/
+**/HadoPrint_Data/
+**/PrintBridge_Data/
+
+# Auto-updater temp files
+*.exe.new
+*.exe.old
+*.exe.new.tmp
+
+# Build outputs (published via GitHub Releases)
+dist/
+*.ico
+*.pdb
+*.log
+*.tmp
+
+# OS / IDE
+Thumbs.db
+.DS_Store
+.vs/
+.vscode/
