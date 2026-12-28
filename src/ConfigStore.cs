@@ -106,16 +106,15 @@ namespace HadoPrint
                             {
                                 cfg.ActivePaperProfileName = cfg.PaperProfiles[0].Name;
                             }
-                            // Upgrade v1..v5 config: slender threshold 155 + ESC/POS + auto-length + 10 templates
-                            if (text.IndexOf("\"ConfigVersion\"", StringComparison.OrdinalIgnoreCase) < 0 || cfg.ConfigVersion < 6)
+                            // Upgrade v1..v6 config: use v1.0.8 Windows GDI (Millimeter) as default for crisp slender text
+                            if (text.IndexOf("\"ConfigVersion\"", StringComparison.OrdinalIgnoreCase) < 0 || cfg.ConfigVersion < 7)
                             {
                                 cfg.AutoCutAfterPrint = true;
-                                cfg.UseEscPosRaster = true;
+                                cfg.UseEscPosRaster = false;
                                 cfg.CustomWidthMm = 72;
                                 cfg.CustomHeightMm = 0;
                                 cfg.DefaultThreshold = 155;
-                                cfg.ConfigVersion = 6;
-                                HtmlTemplateEngine.WriteDefaultTemplates(this, true);
+                                cfg.ConfigVersion = 7;
                                 SaveConfig(cfg);
                             }
                             return cfg;

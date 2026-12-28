@@ -937,7 +937,8 @@ namespace HadoPrint
             _numTplCopies = new NumericUpDown() { Width = 46, Minimum = 1, Maximum = 99, Value = 1, Margin = new Padding(0, 5, 10, 0) };
             _chkTplCut = new CheckBox() { Text = "Cắt giấy", Font = _fontBold, AutoSize = true, Checked = true, Margin = new Padding(0, 6, 10, 0) };
             _chkTplCut.CheckedChanged += delegate { _config.AutoCutAfterPrint = _chkTplCut.Checked; _store.SaveConfig(_config); };
-            _chkTplEscPos = new CheckBox() { Text = "ESC/POS", AutoSize = true, Checked = true, Visible = false };
+            _chkTplEscPos = new CheckBox() { Text = "ESC/POS", AutoSize = true, Checked = false, Margin = new Padding(0, 6, 8, 0) };
+            _chkTplEscPos.CheckedChanged += delegate { _config.UseEscPosRaster = _chkTplEscPos.Checked; _store.SaveConfig(_config); };
             Label lFeedTpl = new Label() { Text = "Đẩy:", AutoSize = true, Margin = new Padding(0, 8, 2, 0) };
             _numTplFeedLines = new NumericUpDown() { Width = 42, Minimum = 0, Maximum = 8, Value = 0, Margin = new Padding(0, 5, 8, 0) };
             _numTplFeedLines.ValueChanged += delegate { _config.FeedLinesAfterPrint = (int)_numTplFeedLines.Value; _store.SaveConfig(_config); };
@@ -945,7 +946,7 @@ namespace HadoPrint
             _numTplThreshold = new NumericUpDown() { Width = 50, Minimum = 100, Maximum = 220, Increment = 5, Value = 155, Margin = new Padding(0, 5, 6, 0) };
             _numTplThreshold.ValueChanged += delegate { _config.DefaultThreshold = (int)_numTplThreshold.Value; _store.SaveConfig(_config); };
             _chkTextAutoCut = _chkTplCut;
-            bp.Controls.AddRange(new Control[] { lp, lw, _numTplW, lh, _numTplH, _chkTplRoll, lc, _numTplCopies, _chkTplCut, lFeedTpl, _numTplFeedLines, lThrTpl, _numTplThreshold });
+            bp.Controls.AddRange(new Control[] { lp, lw, _numTplW, lh, _numTplH, _chkTplRoll, lc, _numTplCopies, _chkTplCut, _chkTplEscPos, lFeedTpl, _numTplFeedLines, lThrTpl, _numTplThreshold });
 
             _btnPrintTemplate = MakeFlatButton("IN TEMPLATE", SuccessGreen, Color.White, 146, 36);
             _btnPrintTemplate.Dock = DockStyle.Right;
@@ -2868,7 +2869,7 @@ namespace HadoPrint
                 o.PaperHeightMm = o.IsContinuousRoll ? 0 : (double)_numTplH.Value;
                 o.Copies = (int)_numTplCopies.Value;
                 o.AutoCut = _chkTplCut.Checked;
-                o.UseEscPosRaster = true;
+                o.UseEscPosRaster = (_chkTplEscPos != null) && _chkTplEscPos.Checked;
                 o.Threshold = (_numTplThreshold != null) ? (int)_numTplThreshold.Value : 155;
                 o.FeedLinesAfterPrint = (_numTplFeedLines != null) ? (int)_numTplFeedLines.Value : _config.FeedLinesAfterPrint;
                 o.FitToPage = true;

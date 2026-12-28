@@ -589,7 +589,7 @@ namespace HadoPrint
                 if (opts.UseEscPosRaster)
                 {
                     modeLabel = "ESC/POS Raster";
-                    int thr = (opts.Threshold >= 100 && opts.Threshold <= 230) ? opts.Threshold : 155;
+                    int thr = opts.Threshold >= 165 ? opts.Threshold : 185;
                     int feed = Math.Max(0, Math.Min(10, opts.FeedLinesAfterPrint));
                     byte[] escPosBytes = PdfAndImageRenderer.BuildEscPosRasterJob(
                         pages,
@@ -804,40 +804,41 @@ namespace HadoPrint
 
                     Bitmap bmp = sequence[pageIndex];
                     Graphics g = e.Graphics;
-                    g.InterpolationMode = InterpolationMode.Bilinear;
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                     g.SmoothingMode = SmoothingMode.None;
-                    g.PixelOffsetMode = PixelOffsetMode.Default;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
-                    // On thermal drivers, PrintableArea already excludes hardware margins,
-                    // and XP-80C's head is strictly 72.1mm (283 hundredths) for 80mm / 48mm (189) for 58mm.
+                    // Draw directly in physical Millimeters so Windows 125%/150% DPI scaling NEVER shrinks
+                    // or shifts the print (previously Display 1/100-inch + NaN PrintableArea caused 48mm right-shift!).
+                    g.PageUnit = GraphicsUnit.Millimeter;
+
+                    float maxHardwareW = (float)(opts.PaperWidthMm > 15 ? opts.PaperWidthMm : 72.0);
+                    if (opts.PaperWidthMm <= 62) maxHardwareW = Math.Min(maxHardwareW, 48.0f);
+                    else if (opts.PaperWidthMm >= 68 && opts.PaperWidthMm <= 86) maxHardwareW = Math.Min(maxHardwareW, 71.5f);
+
+                    // Guard against driver PrintableArea returning NaN
                     RectangleF area = e.PageSettings.PrintableArea;
-                    if (area.Width < 20 || area.Height < 20) area = e.Graphics.VisibleClipBounds;
-                    if (area.Width < 20 || area.Height < 20)
-                        area = new RectangleF(0, 0, Math.Max(100, e.PageBounds.Width), Math.Max(100, e.PageBounds.Height));
+                    if (!float.IsNaN(area.Width) && !float.IsNaN(area.Height) && area.Width >= 20 && area.Height >= 20)
+                    {
+                        float areaMmW = area.Width / 100f * 25.4f;
+                        if (areaMmW >= 20 && areaMmW < maxHardwareW) maxHardwareW = areaMmW;
+                    }
 
-                    float maxHardwareW = area.Width;
-                    if (opts.PaperWidthMm <= 62) maxHardwareW = Math.Min(maxHardwareW, MmToHundredthsInch(48.0));
-                    else if (opts.PaperWidthMm >= 68 && opts.PaperWidthMm <= 86) maxHardwareW = Math.Min(maxHardwareW, MmToHundredthsInch(71.5));
-
-                    float targetW = Math.Min(maxHardwareW, widthHundredths);
-                    float margin = MmToHundredthsInch(Math.Max(0, opts.MarginMm));
-                    float usableW = Math.Max(20, targetW - margin * 2);
-                    float usableH = Math.Max(20, area.Height - margin * 2);
-
-                    // Compute target height capped by label aspect ratio so continuous/210mm drivers don't push content off-top
+                    float marginMm = (float)Math.Max(0, opts.MarginMm);
+                    float usableW = Math.Max(10f, maxHardwareW - marginMm * 2f);
+                    float usableH;
                     if (opts.IsContinuousRoll || opts.PaperHeightMm <= 10)
                     {
-                        float maxByRatio = (usableW * ((float)bmp.Height / Math.Max(1, bmp.Width))) + margin * 2;
-                        usableH = Math.Min(usableH, Math.Max(usableW * 0.4f, maxByRatio));
+                        usableH = usableW * ((float)bmp.Height / Math.Max(1, bmp.Width));
                     }
                     else
                     {
-                        usableH = Math.Min(usableH, Math.Max(20, MmToHundredthsInch(opts.PaperHeightMm) - margin * 2));
+                        usableH = Math.Max(10f, (float)opts.PaperHeightMm - marginMm * 2f);
                     }
 
                     string scaleMode = (opts.ScaleMode ?? (opts.FitToPage ? "fit" : "none")).ToLowerInvariant();
                     float dpiRef = opts.Dpi >= 150 ? opts.Dpi : 203f;
-                    float actualW = (bmp.Width / dpiRef) * 100f;
+                    float nativeMmW = (bmp.Width / dpiRef) * 25.4f;
 
                     float scale;
                     if (scaleMode == "custom")
@@ -847,40 +848,37 @@ namespace HadoPrint
                     }
                     else if (scaleMode == "none")
                     {
-                        scale = (actualW / Math.Max(1, bmp.Width));
+                        scale = nativeMmW / Math.Max(1, bmp.Width);
                     }
                     else if (scaleMode == "reduce")
                     {
                         float fitScale = Math.Min(usableW / Math.Max(1, bmp.Width), usableH / Math.Max(1, bmp.Height));
-                        float nativeScale = (actualW / Math.Max(1, bmp.Width));
-                        scale = Math.Min(fitScale, nativeScale);
+                        float natScale = nativeMmW / Math.Max(1, bmp.Width);
+                        scale = Math.Min(fitScale, natScale);
                     }
                     else
                     {
-                        // For continuous / auto-length thermal prints, always fill usableW so short tickets don't shrink & shift right
                         if (opts.IsContinuousRoll || opts.PaperHeightMm <= 10)
                             scale = usableW / Math.Max(1, bmp.Width);
                         else
                             scale = Math.Min(usableW / Math.Max(1, bmp.Width), usableH / Math.Max(1, bmp.Height));
                     }
 
-                    float dw = Math.Min(maxHardwareW, bmp.Width * scale);
+                    float dw = Math.Min(usableW, bmp.Width * scale);
                     float dh = bmp.Height * (dw / Math.Max(1, bmp.Width));
-                    float dx = margin;
-                    float dy = margin;
+                    float dx = marginMm;
+                    float dy = marginMm;
 
                     if (opts.AutoCenter && dw < usableW * 0.96f)
                     {
-                        dx = margin + Math.Max(0, (usableW - dw) / 2f);
+                        dx = marginMm + Math.Max(0f, (usableW - dw) / 2f);
                     }
 
-                    // Ensure we NEVER draw past maxHardwareW (stops right-to-left circular wraparound on XP-80C!)
                     if (dx + dw > maxHardwareW)
                     {
-                        dw = Math.Max(10, maxHardwareW - dx);
+                        dw = Math.Max(5f, maxHardwareW - dx);
                     }
 
-                    // Draw using standard 1/100 inch Display units — matching PrintableArea coordinates
                     RectangleF srcRect = new RectangleF(0, 0, bmp.Width, bmp.Height);
                     RectangleF dstRect = new RectangleF(dx, dy, dw, dh);
                     g.DrawImage(bmp, dstRect, srcRect, GraphicsUnit.Pixel);
